@@ -287,40 +287,60 @@ export async function onPageCreated(event) {
 
 // ---------- Rovo action: "Has anyone done this before?" ----------
 
-export async function findPriorWork(payload, context) {
-  const goal = String(payload?.goal ?? '').trim();
-  if (!goal) return { matches: [], notes: ['Tell me what you are about to do.'] };
-  const accountId = context?.principal?.accountId ?? context?.accountId;
-  const req = asUser(accountId);
-  const svc = await service();
-  const source = { type: 'agent', id: `goal:${goal.toLowerCase().slice(0, 50)}`, title: goal, text: '' };
-  const view = await svc.getView({
-    source,
-    ...req,
-    graph: graphAsUser(),
-    cloudId: context?.cloudId,
-    accountId,
-    refresh: true,
-    lookupName,
-  });
-  return {
-    matches: view.matches.map((m) => ({
-      matchId: m.matchId,
-      title: m.title,
-      url: m.url,
-      by: m.authorName,
-      team: m.teamName,
-      matchPercent: m.score,
-      verdict: m.verdict,
-      reason: m.reason,
-      stale: m.stale,
-      lastReviewedOrUpdated: m.lastDate,
-    })),
-    searched: view.searched,
-    notes: view.notes,
-  };
+/** Rovo puts cloudId in payload.context; fall back to the install context ARI. */
+function cloudIdFrom(payload, context) {
+  return (
+    payload?.context?.cloudId ??
+    context?.cloudId ??
+    String(context?.installContext ?? '').match(/site\/([0-9a-f-]{36})/)?.[1] ??
+    null
+  );
 }
 
-const notYet = (name) => async () => ({ status: 'not_implemented', message: `${name} arrives on Day 3.` });
+export async function findPriorWork(payload, context) {
+  // Logged once per call (ids only) so the exact shapes are visible in `forge logs`.
+  console.log('[already-done] rovo action', JSON.stringify({ payloadKeys: Object.keys(payload ?? {}), ctx: payload?.context, contextKeys: Object.keys(context ?? {}) }));
+  try {
+    const accountId = context?.principal?.accountId ?? context?.accountId ?? payload?.context?.accountId ?? null;
+    const cloudId = cloudIdFrom(payload, context);
+    const req = asUser(accountId);
+    const goal = String(payload?.goal ?? '').trim();
+    const jiraCtx = payload?.context?.jira;
+    const confCtx = payload?.context?.confluence;
+
+    // A typed goal wins; otherwise use the issue or page the chat was opened from.
+    let source;
+    if (goal) source = { type: 'agent', id: `goal:${goal.toLowerCase().slice(0, 60)}`, title: goal, text: '' };
+    else if (jiraCtx?.issueKey || jiraCtx?.issueId) source = await loadJiraSource(req.jira, jiraCtx.issueId ?? jiraCtx.issueKey);
+    else if (confCtx?.contentId) source = await loadPageSource(req.confluence, confCtx.contentId);
+    else return { matches: [], message: 'Tell me what you are about to do, or open this from a Jira issue or Confluence page.' };
+
+    const svc = await service();
+    const view = await svc.getView({ source, ...req, graph: graphAsUser(), cloudId, accountId, refresh: source.type === 'agent', lookupName });
+    const base = await baseUrl();
+    const abs = (u) => (/^https?:/.test(u ?? '') ? u : `${base}${u ?? ''}`);
+    return {
+      checkedFor: source.title,
+      searched: view.searched,
+      matches: view.matches.map((m) => ({
+        title: m.title,
+        url: abs(m.url),
+        by: m.isMe ? `${m.authorName ?? 'you'} (you)` : m.authorName,
+        team: m.teamName,
+        matchPercent: m.score,
+        verdict: m.verdict,
+        reason: m.reason,
+        stale: m.stale,
+        lastReviewedOrUpdated: m.lastDate,
+      })),
+      notes: view.notes,
+    };
+  } catch (e) {
+    console.error('[already-done] findPriorWork failed', e);
+    return { matches: [], error: `Search failed: ${e.message}` };
+  }
+}
+
+const notYet = (name) => async () => ({ status: 'not_available', message: `${name} is not available yet.` });
 export const draftRefresh = notYet('draft-refresh');
 export const publishRefresh = notYet('publish-refresh');
