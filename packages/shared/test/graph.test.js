@@ -83,3 +83,16 @@ test('paginate follows hasNextPage even on short pages', async () => {
   assert.deepEqual(r.items, [1, 2, 3, 4]);
   assert.deepEqual(seen, [null, 'a', 'b']);
 });
+
+test('retries "temporarily unavailable" DataFetchingExceptions (seen live)', async () => {
+  let calls = 0;
+  const g = createGraphClient({
+    request: async () =>
+      ++calls === 1
+        ? response(200, { errors: [{ message: 'Permission checks are temporarily unavailable. Please retry after a short delay.', extensions: { errorType: 'DataFetchingException' } }] })
+        : response(200, { data: { echo: 'ok' } }),
+    sleep: noSleep,
+  });
+  assert.equal((await g.query(Q, {}, 'cgtest_echo')).data.echo, 'ok');
+  assert.equal(calls, 2);
+});

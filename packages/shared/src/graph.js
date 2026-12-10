@@ -17,6 +17,8 @@
 export const OPERATION_NAME = /^[A-Za-z][A-Za-z0-9]{2,}_[A-Za-z][A-Za-z0-9]{3,}$/;
 
 const RETRYABLE_CODE = /RATE_LIMIT|TOO_MANY|THROTTL|TIMEOUT|UNAVAILABLE|INTERNAL_SERVER/i;
+// Seen live: DataFetchingException "Permission checks are temporarily unavailable. Please retry after a short delay."
+const RETRYABLE_MESSAGE = /temporarily unavailable|retry after|try again/i;
 
 export class GraphError extends Error {
   constructor(message, { status = 0, errors = [], operationName } = {}) {
@@ -111,7 +113,7 @@ export function createGraphClient({
         Boolean(thrown) ||
         status === 429 ||
         status >= 500 ||
-        errors.some((e) => RETRYABLE_CODE.test(errorCode(e)));
+        errors.some((e) => RETRYABLE_CODE.test(errorCode(e)) || RETRYABLE_MESSAGE.test(e?.message ?? ''));
       if (retryable && attempt < maxRetries) {
         log(`[graph] ${operationName}: attempt ${attempt + 1} failed (status ${status}), backing off`);
         await sleep(delay(attempt));

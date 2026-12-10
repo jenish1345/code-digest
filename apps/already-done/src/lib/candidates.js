@@ -18,10 +18,31 @@ async function json(res, what) {
   return res.json();
 }
 
-export async function searchJira(jira, terms, { excludeKey, limit = 20 } = {}) {
+/**
+ * Two complementary queries, merged:
+ *  - titles containing any key term (titles carry the goal, and they're short, so few false hits)
+ *  - full text containing the top 3 terms (Jira/Confluence rank by relevance)
+ * One broad OR across 6 terms drowned the right page in sample content on busy sites.
+ */
+export function searchQueries(terms, field) {
+  const titleField = field === 'jql' ? 'summary' : 'title';
+  const textField = field === 'jql' ? 'text' : 'siteSearch';
+  const queries = [terms.map((t) => `${titleField} ~ ${quote(t)}`).join(' OR ')];
+  const top = terms.slice(0, 3);
+  if (top.length) queries.push(`${textField} ~ ${quote(top.join(' '))}`);
+  return queries;
+}
+
+const dedupe = (items) => [...new Map(items.map((i) => [`${i.type}:${i.id}`, i])).values()];
+
+export async function searchJira(jira, terms, opts = {}) {
   if (!terms.length) return [];
-  const anyTerm = terms.map((t) => `text ~ ${quote(t)}`).join(' OR ');
-  const jql = `(${anyTerm})${excludeKey ? ` AND issuekey != ${excludeKey}` : ''} ORDER BY updated DESC`;
+  const results = await Promise.all(searchQueries(terms, 'jql').map((q) => searchJiraOnce(jira, q, opts)));
+  return dedupe(results.flat());
+}
+
+async function searchJiraOnce(jira, query, { excludeKey, limit = 20 } = {}) {
+  const jql = `(${query})${excludeKey ? ` AND issuekey != ${excludeKey}` : ''} ORDER BY updated DESC`;
   const data = await json(
     await jira('/rest/api/3/search/jql', {
       method: 'POST',
@@ -56,10 +77,14 @@ export async function searchJira(jira, terms, { excludeKey, limit = 20 } = {}) {
   });
 }
 
-export async function searchConfluence(confluence, terms, { excludeId, limit = 20 } = {}) {
+export async function searchConfluence(confluence, terms, opts = {}) {
   if (!terms.length) return [];
-  const anyTerm = terms.map((t) => `siteSearch ~ ${quote(t)}`).join(' OR ');
-  const cql = `type = page AND (${anyTerm})${excludeId ? ` AND id != ${excludeId}` : ''}`;
+  const results = await Promise.all(searchQueries(terms, 'cql').map((q) => searchConfluenceOnce(confluence, q, opts)));
+  return dedupe(results.flat());
+}
+
+async function searchConfluenceOnce(confluence, query, { excludeId, limit = 20 } = {}) {
+  const cql = `type = page AND (${query})${excludeId ? ` AND id != ${excludeId}` : ''}`;
   const data = await json(
     await confluence(`/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=${limit}`, {
       headers: { Accept: 'application/json' },

@@ -46,10 +46,12 @@ test('adfToText and htmlToText', () => {
 });
 
 // ---------- candidates ----------
-test('searchJira builds an OR text query excluding the source and maps fields', async () => {
+test('searchJira runs a title query and a focused text query, excluding the source', async () => {
+  const sentAll = [];
   let sent;
   const jira = async (path, init) => {
     sent = { path, body: JSON.parse(init.body) };
+    sentAll.push(sent.body.jql);
     return res({
       issues: [
         {
@@ -69,7 +71,11 @@ test('searchJira builds an OR text query excluding the source and maps fields', 
   };
   const out = await searchJira(jira, ['vendor', 'onboard'], { excludeKey: 'ADW-9' });
   assert.equal(sent.path, '/rest/api/3/search/jql');
-  assert.match(sent.body.jql, /^\(text ~ "vendor" OR text ~ "onboard"\) AND issuekey != ADW-9/);
+  assert.deepEqual(sentAll.sort(), [
+    '(summary ~ "vendor" OR summary ~ "onboard") AND issuekey != ADW-9 ORDER BY updated DESC',
+    '(text ~ "vendor onboard") AND issuekey != ADW-9 ORDER BY updated DESC',
+  ]);
+  assert.equal(out.length, 1, 'same issue from both queries is deduplicated');
   assert.deepEqual(
     { key: out[0].key, author: out[0].authorName, done: out[0].done, reviewed: out[0].reviewedAt, url: out[0].url },
     { key: 'ADW-1', author: 'Ana', done: true, reviewed: '2024-01-01', url: '/browse/ADW-1' },
@@ -77,13 +83,14 @@ test('searchJira builds an OR text query excluding the source and maps fields', 
 });
 
 test('searchConfluence encodes CQL and builds wiki URLs', async () => {
-  let path;
+  const paths = [];
   const confluence = async (p) => {
-    path = p;
+    paths.push(decodeURIComponent(p));
     return res({ results: [{ content: { id: '42', title: 'Vendor onboarding checklist', _links: { webui: '/spaces/ADKB/pages/42/X' } }, excerpt: 'security <b>review</b>' }] });
   };
   const out = await searchConfluence(confluence, ['vendor'], { excludeId: '7' });
-  assert.match(decodeURIComponent(path), /type = page AND \(siteSearch ~ "vendor"\) AND id != 7/);
+  assert.ok(paths.some((p) => /type = page AND \(title ~ "vendor"\) AND id != 7/.test(p)));
+  assert.ok(paths.some((p) => /type = page AND \(siteSearch ~ "vendor"\) AND id != 7/.test(p)));
   assert.equal(out[0].url, '/wiki/spaces/ADKB/pages/42/X');
   assert.equal(out[0].text, 'security review');
 });

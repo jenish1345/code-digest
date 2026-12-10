@@ -89,9 +89,13 @@ export function createService({ repo, llm, settings = DEFAULT_SETTINGS, now = ()
     if (!run.enriched && matches.length && graph) {
       const res = await enrichMatches({ graph, cloudId, matches, lookupName });
       for (const m of res.matches) await repo.saveEnrichment(m);
-      notes = [...notes, ...res.notes];
-      await repo.markEnriched(run.id, { ...run.notes, notes });
       matches = res.matches;
+      if (res.notes.length) {
+        // Something failed (often transient): show it now, try enrichment again next time.
+        notes = [...notes, ...res.notes];
+      } else {
+        await repo.markEnriched(run.id, run.notes);
+      }
     }
 
     const rejected = await repo.rejectedTargets(source.type, source.id);
