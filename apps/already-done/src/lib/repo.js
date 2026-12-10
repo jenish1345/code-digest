@@ -42,6 +42,7 @@ const toMatch = (r) => ({
 export function createRepo(db) {
   return {
     async createRun({ sourceType, sourceId, sourceTitle, requestedBy = null, candidates = null, notes = null, status = 'scored' }) {
+      if (String(sourceId).length > 64) throw new Error(`source id too long for match_runs.source_id: ${String(sourceId).slice(0, 20)}…`);
       const res = await db.exec(
         'INSERT INTO match_runs (source_type, source_id, source_title, requested_by, status, candidates, notes) VALUES (?, ?, ?, ?, ?, ?, ?)',
         sourceType,

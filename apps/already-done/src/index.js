@@ -10,6 +10,7 @@ import { createLlm } from './shared/llm.js';
 import { createDb } from './shared/db.js';
 import { migrations } from './db/migrations.js';
 import { createRepo } from './lib/repo.js';
+import { goalId } from './lib/text.js';
 import { Q_ISSUE_PRS, Q_PAGE_CREATOR, Q_PAGE_OWNERS, Q_USER_TEAMS, issueAri, pageAri, userAri } from './lib/enrich.js';
 import { createConfluenceAccess } from './lib/confluence-access.js';
 import {
@@ -310,7 +311,8 @@ export async function findPriorWork(payload, context) {
 
     // A typed goal wins; otherwise use the issue or page the chat was opened from.
     let source;
-    if (goal) source = { type: 'agent', id: `goal:${goal.toLowerCase().slice(0, 60)}`, title: goal, text: '' };
+    // source_id is VARCHAR(64): a long question must become a short, stable id.
+    if (goal) source = { type: 'agent', id: goalId(goal), title: goal, text: '' };
     else if (jiraCtx?.issueKey || jiraCtx?.issueId) source = await loadJiraSource(req.jira, jiraCtx.issueId ?? jiraCtx.issueKey);
     else if (confCtx?.contentId) source = await loadPageSource(req.confluence, confCtx.contentId);
     else return { matches: [], message: 'Tell me what you are about to do, or open this from a Jira issue or Confluence page.' };

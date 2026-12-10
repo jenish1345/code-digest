@@ -122,3 +122,14 @@ export const clip = (s, n) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
+
+/** Stable short id for a typed goal (FNV-1a over the normalised text). */
+export function goalId(goal) {
+  let h = 0x811c9dc5;
+  for (const ch of goal.toLowerCase().replace(/\s+/g, ' ').trim()) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `goal:${h.toString(16).padStart(8, '0')}`;
+}
+

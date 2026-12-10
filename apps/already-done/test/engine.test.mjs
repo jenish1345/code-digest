@@ -417,3 +417,11 @@ test('optional graph failures go to diagnostics, not the warning box', async () 
   assert.ok(v.diagnostics.length >= 1);
   assert.equal(repo.runs[0].enriched, true, 'author known → no endless re-enrichment');
 });
+
+import { goalId } from '../src/lib/text.js';
+test('goalId is short, stable and whitespace/case-insensitive', () => {
+  const long = 'Has anyone already set up single sign-on for a department? We want to do it for Sales.';
+  assert.ok(goalId(long).length <= 64);
+  assert.equal(goalId(long), goalId(`  ${long.toUpperCase()}  `));
+  assert.notEqual(goalId(long), goalId('Something else'));
+});
