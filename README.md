@@ -6,7 +6,7 @@
 | Earned Autonomy | Apps for Software Teams | Best Rovo Agent | `apps/earned-autonomy` |
 | PII Shield | Apps for Specialized Industries | Best MCP App | `apps/pii-shield` |
 
-Design and platform constraints: [`docs/PROPOSAL.md`](docs/PROPOSAL.md) · Privacy: [`PRIVACY.md`](PRIVACY.md)
+Design and platform constraints: [`docs/PROPOSAL.md`](docs/PROPOSAL.md) · Privacy: [`PRIVACY.md`](PRIVACY.md) · **Install links: [`docs/INSTALL-LINKS.md`](docs/INSTALL-LINKS.md)**
 
 ## Where to find Already Done after installing (tested on a brand-new site)
 - **Jira issue:** in the issue's **Apps** section, open **Already done? · Check prior work** (chevron on the right).
