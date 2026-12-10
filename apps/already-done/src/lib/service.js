@@ -2,6 +2,7 @@
 // Everything external is injected, so tests can run the whole flow with fakes.
 
 import { findCandidates } from './candidates.js';
+import { searchTerms } from './terms.js';
 import { pickTop, scoreCandidates } from './scoring.js';
 import { enrichMatches } from './enrich.js';
 import { adfToText, clip, htmlToText, isStale } from './text.js';
@@ -35,7 +36,9 @@ export function createService({ repo, llm, settings = DEFAULT_SETTINGS, now = ()
   /** Search + score + store. Used by triggers (asApp) and the panel/agent (asUser). */
   async function computeRun({ source, jira, confluence, requestedBy = null }) {
     const rejected = await repo.rejectedTargets(source.type, source.id);
-    const found = await findCandidates({ jira, confluence, source });
+    const expanded = await searchTerms({ llm, source });
+    const found = await findCandidates({ jira, confluence, source, terms: expanded.terms });
+    if (expanded.note) found.notes.push(expanded.note);
     const { scored, notes, usedLlm } = await scoreCandidates({ llm, source, candidates: found.candidates });
     const top = pickTop(scored, { minScore: cfg.minScore, rejected }).map((m) => ({
       ...m,

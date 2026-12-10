@@ -6,7 +6,7 @@
 // e.g. api.asUser().requestJira. Using asUser in the panel means people only ever see
 // matches they are allowed to open.
 
-import { adfToText, clip, htmlToText, keywords, lastReviewed, lexicalScore } from './text.js';
+import { adfToText, clip, htmlToText, keywords, lastReviewed, termScore } from './text.js';
 
 const quote = (w) => `"${w.replace(/["\\]/g, '')}"`;
 
@@ -130,8 +130,10 @@ export async function loadPageDetails(confluence, candidate) {
  * Search both products, merge, rank lexically, keep the best `keep` for the LLM.
  * Search failures (e.g. Confluence not installed) become notes, not errors.
  */
-export async function findCandidates({ jira, confluence, source, keep = 8 }) {
-  const terms = keywords(source.title, source.text, 6);
+export async function findCandidates({ jira, confluence, source, keep = 8, terms: givenTerms }) {
+  const terms = givenTerms?.length ? givenTerms : keywords(source.title, source.text, 6);
+  // Rank with the search terms plus the plain keywords, so wording and synonyms both count.
+  const rankTerms = [...new Set([...terms, ...keywords(source.title, source.text, 6)])];
   const notes = [];
   const settled = await Promise.allSettled([
     jira ? searchJira(jira, terms, { excludeKey: source.type === 'jira_issue' ? source.key : undefined }) : [],
@@ -144,7 +146,7 @@ export async function findCandidates({ jira, confluence, source, keep = 8 }) {
   });
 
   const ranked = found
-    .map((c) => ({ ...c, lexical: lexicalScore(source.title, source.text, `${c.title} ${c.title} ${c.text}`) }))
+    .map((c) => ({ ...c, lexical: termScore(rankTerms, `${c.title} ${c.title} ${c.text}`) }))
     .filter((c) => c.lexical > 0)
     .sort((a, b) => b.lexical - a.lexical)
     .slice(0, keep);

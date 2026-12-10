@@ -252,6 +252,7 @@ test('getView: computes once as the user, enriches once, caches, and honours Not
   let llmCalls = 0;
   const llm = {
     structured: async (r) => {
+      if (r.toolName === 'search_terms') return { value: { terms: ['vendor', 'onboarding'] } };
       llmCalls++;
       const refs = [...r.user.matchAll(/^id: (c\d+)$/gm)].map((m) => m[1]);
       return { value: { matches: refs.map((id, i) => ({ id, verdict: i === 0 ? 'same_goal' : 'related', score: i === 0 ? 92 : 55, reason: `reason ${id}` })) } };
@@ -382,4 +383,24 @@ test('confluence access: no account id means no fallback results', async () => {
     asApp: async () => res({ results: [{ content: { id: '1' } }] }),
   });
   assert.equal((await (await c('/wiki/rest/api/search?cql=x')).json()).results.length, 0);
+});
+
+// ---------- query expansion ----------
+import { searchTerms } from '../src/lib/terms.js';
+import { termScore } from '../src/lib/text.js';
+
+test('searchTerms uses LLM terms (acronyms) and falls back to keywords', async () => {
+  const src = { title: 'Plan: single sign-on for the Marketing team', text: 'Move Marketing to SSO with SAML' };
+  const llm = { structured: async (r) => (assert.equal(r.temperature, 0), { value: { terms: ['SSO', 'SAML', 'single sign-on', '"SSO"'] } }) };
+  assert.deepEqual((await searchTerms({ llm, source: src })).terms, ['SSO', 'SAML', 'single sign-on']);
+  const broken = { structured: async () => { throw new Error('down'); } };
+  const fb = await searchTerms({ llm: broken, source: src });
+  assert.equal(fb.usedLlm, false);
+  assert.ok(!fb.terms.includes('plan'), 'generic word dropped');
+  assert.match(fb.note, /unavailable/);
+});
+
+test('termScore counts multi-word terms only when all words appear', () => {
+  assert.equal(termScore(['SSO', 'single sign-on'], 'SSO rollout runbook: single sign-on with SAML'), 1);
+  assert.equal(termScore(['SSO', 'single sign-on'], 'SSO rollout: sign in'), 0.5);
 });

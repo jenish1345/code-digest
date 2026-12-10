@@ -9,7 +9,8 @@ const STOP = new Set(
   new create make add build set get use using via per each every all any some more most less least
   not no yes than too very just also only so such what which who whom whose when where why how
   need needs want wants please task tasks issue issues page pages work item items project team teams
-  see link links etc eg ie one two three first second next last up down out off again`.split(/\s+/),
+  see link links etc eg ie one two three first second next last up down out off again
+  plan plans planning question questions open still short then switch start started want wants going team's`.split(/\s+/),
 );
 
 /** Very light stemmer: enough that onboarding/onboard/onboards and analyse/analysis meet. */
@@ -56,12 +57,18 @@ export function keywords(title, body = '', max = 6) {
 
 /** Share of the goal's distinctive stems that also appear in the candidate (0..1). */
 export function lexicalScore(goalTitle, goalBody, candidateText) {
-  const goal = new Set(keywords(goalTitle, goalBody, 10).map(stem));
-  if (!goal.size) return 0;
+  return termScore(keywords(goalTitle, goalBody, 10), candidateText);
+}
+
+/**
+ * Share of search terms found in the candidate (0..1). A multi-word term ("single sign-on")
+ * counts when all its words are present.
+ */
+export function termScore(terms, candidateText) {
+  const groups = terms.map((t) => tokenize(t).map(stem)).filter((g) => g.length);
+  if (!groups.length) return 0;
   const cand = new Set(tokenize(candidateText).map(stem));
-  let hit = 0;
-  for (const g of goal) if (cand.has(g)) hit++;
-  return hit / goal.size;
+  return groups.filter((g) => g.every((w) => cand.has(w))).length / groups.length;
 }
 
 export function sharedKeywords(goalTitle, goalBody, candidateText, max = 4) {
