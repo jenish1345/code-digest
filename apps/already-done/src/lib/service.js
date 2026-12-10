@@ -89,15 +89,19 @@ export function createService({ repo, llm, settings = DEFAULT_SETTINGS, now = ()
     if (!run.requested_by) matches = await visibleTo(matches, { jira, confluence });
 
     let notes = run.notes?.notes ?? [];
+    let diagnostics = run.notes?.diagnostics ?? [];
     if (!run.enriched && matches.length && graph) {
       const res = await enrichMatches({ graph, cloudId, matches, lookupName });
       for (const m of res.matches) await repo.saveEnrichment(m);
       matches = res.matches;
-      if (res.notes.length) {
-        // Something failed (often transient): show it now, try enrichment again next time.
-        notes = [...notes, ...res.notes];
+      // Optional lookups (linked PRs, page creator when the owner is known) failing is not worth
+      // a warning: keep those for Diagnostics. Warn only when a card has no author at all.
+      diagnostics = res.notes;
+      const missingAuthor = matches.filter((m) => !m.authorName);
+      if (missingAuthor.length) {
+        notes = [...notes, `Couldn't find who did ${missingAuthor.length === 1 ? `"${missingAuthor[0].title}"` : `${missingAuthor.length} of these`}.`];
       } else {
-        await repo.markEnriched(run.id, run.notes);
+        await repo.markEnriched(run.id, { ...run.notes, diagnostics });
       }
     }
 
@@ -114,6 +118,7 @@ export function createService({ repo, llm, settings = DEFAULT_SETTINGS, now = ()
       considered: run.notes?.considered ?? 0,
       usedLlm: Boolean(run.notes?.usedLlm),
       notes,
+      diagnostics,
       matches: matches
         .filter((m) => !rejected.has(`${m.type}:${m.id}`))
         .map((m) => ({

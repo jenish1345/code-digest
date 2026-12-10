@@ -404,3 +404,15 @@ test('termScore counts multi-word terms only when all words appear', () => {
   assert.equal(termScore(['SSO', 'single sign-on'], 'SSO rollout runbook: single sign-on with SAML'), 1);
   assert.equal(termScore(['SSO', 'single sign-on'], 'SSO rollout: sign in'), 0.5);
 });
+
+test('optional graph failures go to diagnostics, not the warning box', async () => {
+  const repo = memoryRepo();
+  const runId = await repo.createRun({ sourceType: 'jira_issue', sourceId: '1', sourceTitle: 't', requestedBy: 'me', notes: {} });
+  await repo.saveMatches(runId, [{ type: 'issue', id: '5', key: 'A-5', title: 'x', verdict: 'partial', score: 70, reason: 'r', authorAccountId: 'acc', authorName: 'Bo' }]);
+  const graph = createGraphClient({ sleep: async () => {}, maxRetries: 0, request: async () => res({ errors: [{ message: 'Permission checks are temporarily unavailable.' }] }) });
+  const svc = createService({ repo, llm: null });
+  const v = await svc.getView({ source: { type: 'jira_issue', id: '1', title: 't' }, jira: async () => res({}), confluence: null, graph, cloudId: 'c', accountId: 'me' });
+  assert.deepEqual(v.notes, []);
+  assert.ok(v.diagnostics.length >= 1);
+  assert.equal(repo.runs[0].enriched, true, 'author known → no endless re-enrichment');
+});

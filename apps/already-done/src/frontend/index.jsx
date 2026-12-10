@@ -100,6 +100,11 @@ function Diagnostics({ view }) {
   return (
     <Stack space="space.100">
       {view?.terms?.length > 0 && <Text size="small">Searched for: {view.terms.join(', ')}</Text>}
+      {view?.diagnostics?.map((d) => (
+        <Text key={d} size="small" color="color.text.warning">
+          {d}
+        </Text>
+      ))}
       {view?.candidates?.map((c) => (
         <Text key={`${c.type}${c.title}`} size="small" color="color.text.subtle">
           {c.score}% · {c.verdict} · {c.type === 'page' ? 'Page' : 'Issue'}: {c.title}
