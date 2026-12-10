@@ -10,6 +10,7 @@ import { createLlm } from './shared/llm.js';
 import { createDb } from './shared/db.js';
 import { migrations } from './db/migrations.js';
 import { createRepo } from './lib/repo.js';
+import { Q_ISSUE_PRS, Q_PAGE_PEOPLE, Q_USER_TEAMS, issueAri, pageAri, userAri } from './lib/enrich.js';
 import { createConfluenceAccess } from './lib/confluence-access.js';
 import {
   askAuthorAdf,
@@ -142,7 +143,8 @@ r.define('reuse', async ({ payload, context }) => {
     const hours = svc.hoursFor(match.verdict);
     await repo.addFeedback({ matchId: match.matchId, accountId: context.accountId, action: 'reuse', hoursSaved: hours });
     await db.audit.record({ actor: context.accountId, action: 'reuse', target: `${match.type}:${match.id}`, detail: { source: match.source, hours } });
-    return { ok: true, message: `Linked. About ${hours} h saved by reusing "${match.title}".` };
+    const how = match.source.type === 'jira_issue' ? 'Linked to this issue' : 'Reuse noted in a page comment';
+    return { ok: true, message: `${how}. About ${hours} h saved by reusing "${match.title}".` };
   } catch (e) {
     return { ok: false, message: e.message };
   }
@@ -215,6 +217,23 @@ r.define('graphCheck', async ({ context }) => {
     out.notes.push('Forge SQL schema ready.');
   } catch (e) {
     out.errors.push(`Forge SQL: ${e.message}`);
+  }
+  // Probe the exact enrichment queries for whatever this module is showing.
+  const ext = context.extension ?? {};
+  const probes = [['teams of current user', Q_USER_TEAMS, { userId: userAri(context.accountId) }, 'alreadydone_userTeams']];
+  if (ext.issue?.id) probes.push(['linked PRs of this issue', Q_ISSUE_PRS, { id: issueAri(context.cloudId, ext.issue.id) }, 'alreadydone_issuePrs']);
+  if (ext.content?.id) probes.push(['creator/owner of this page', Q_PAGE_PEOPLE, { id: pageAri(context.cloudId, ext.content.id) }, 'alreadydone_pagePeople']);
+  for (const [label, q, vars, op] of probes) {
+    try {
+      const { data } = await createGraphClient({
+        request: (qq, v, o) => api.asUser().requestTeamworkGraph(qq, v, o),
+        maxRetries: 2,
+      }).query(q, vars, op);
+      const counts = Object.entries(data).map(([k, conn]) => `${k}: ${(conn?.edges ?? []).length}`).join(', ');
+      out.notes.push(`Graph ${label}: ${counts}`);
+    } catch (e) {
+      out.errors.push(`Graph ${label}: ${e.message.slice(0, 300)}`);
+    }
   }
   // Confluence search probe, as the user and as the app (both are used: panel vs trigger).
   for (const [who, as] of [['you', api.asUser()], ['app', api.asApp()]]) {
