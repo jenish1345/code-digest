@@ -6,7 +6,14 @@
 | Earned Autonomy | Apps for Software Teams | Best Rovo Agent | `apps/earned-autonomy` |
 | PII Shield | Apps for Specialized Industries | Best MCP App | `apps/pii-shield` |
 
-Design and platform constraints: [`docs/PROPOSAL.md`](docs/PROPOSAL.md).
+Design and platform constraints: [`docs/PROPOSAL.md`](docs/PROPOSAL.md) · Privacy: [`PRIVACY.md`](PRIVACY.md)
+
+## Where to find Already Done after installing (tested on a brand-new site)
+- **Jira issue:** in the issue's **Apps** section, open **Already done? · Check prior work** (chevron on the right).
+  On some layouts it is a panel you add from the issue's apps (hexagon) button.
+- **Confluence page:** the **Already done?** item in the byline under the page title.
+- **Rovo chat** (sites with Rovo): pick the **Already Done** agent → "Has anyone done this before?"
+- A brand-new site has no Atlassian Teams, so cards say "by <person>" without a team until you create one.
 
 ## Layout
 
