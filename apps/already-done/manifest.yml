@@ -1,0 +1,161 @@
+# App 1 — Already Done (Category: Apps for Business Teams; bonus: Teamwork Graph)
+# `forge register` in this folder replaces the app id below.
+app:
+  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
+  runtime:
+    name: nodejs22.x
+  # Jira panel + Confluence byline in ONE app => multi-app compatibility (Jira/Confluence only).
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false   # only one app may be required; judges install into both
+
+modules:
+  # 1. Triggers. NOTE: event triggers have no user context, and Teamwork Graph is asUser-only,
+  #    so triggers only do JQL/CQL candidate search (asApp) and queue the run; the graph
+  #    enrichment + LLM scoring happen when a user opens the panel/byline (asUser).
+  trigger:
+    - key: on-issue-created
+      function: onIssueCreated
+      events:
+        - avi:jira:created:issue
+      filter:
+        ignoreSelf: true
+    - key: on-page-created
+      function: onPageCreated
+      events:
+        - avi:confluence:created:page
+
+  # 4. Cards
+  jira:issuePanel:
+    - key: already-done-issue-panel
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: Already done?
+      icon: resource:assets;icon.svg
+  confluence:contentBylineItem:
+    - key: already-done-byline
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: Already done?
+
+  # 6. Savings dashboard
+  jira:globalPage:
+    - key: already-done-dashboard
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: Already Done — savings
+
+  # 1/5. Rovo agent: "Has anyone done this before?" + "Refresh, don't redo"
+  rovo:agent:
+    - key: already-done-agent
+      name: Already Done
+      description: Finds work your company has already done before you redo it, and refreshes stale work instead of starting over.
+      prompt: resource:prompts;agent.md
+      conversationStarters:
+        - Has anyone done this before?
+        - Refresh, don't redo — update the matched page with what changed
+      actions:
+        - find-prior-work
+        - draft-refresh
+        - publish-refresh
+
+  action:
+    - key: find-prior-work
+      name: Find prior work
+      function: findPriorWork
+      actionVerb: GET
+      description: Searches Teamwork Graph, Jira and Confluence for work that matches a goal and returns the top 3 scored matches with author, team and a one-line reason.
+      inputs:
+        goal:
+          title: Goal
+          type: string
+          required: true
+          description: What the user is about to do, in their words.
+    - key: draft-refresh
+      name: Draft refresh section
+      function: draftRefresh
+      actionVerb: GET
+      description: Drafts only what changed since a matched Confluence page was written. Returns a draft; writes nothing.
+      inputs:
+        matchId:
+          title: Match id
+          type: string
+          required: true
+          description: Id returned by find-prior-work.
+        whatChanged:
+          title: What changed
+          type: string
+          required: true
+          description: The new context or requirements.
+    - key: publish-refresh
+      name: Publish refresh section
+      function: publishRefresh
+      actionVerb: CREATE
+      description: Publishes an approved refresh draft as a new Confluence section linking the original, and credits and notifies its author.
+      inputs:
+        draftId:
+          title: Draft id
+          type: string
+          required: true
+          description: Id returned by draft-refresh.
+
+  llm:
+    - key: llm
+      model:
+        - claude
+
+  sql:
+    - key: main
+      engine: mysql
+
+  function:
+    - key: resolver
+      handler: index.resolver
+    - key: onIssueCreated
+      handler: index.onIssueCreated
+    - key: onPageCreated
+      handler: index.onPageCreated
+    - key: findPriorWork
+      handler: index.findPriorWork
+    - key: draftRefresh
+      handler: index.draftRefresh
+    - key: publishRefresh
+      handler: index.publishRefresh
+
+resources:
+  - key: assets
+    path: assets
+  - key: ui
+    path: src/frontend/index.jsx
+  - key: prompts
+    path: prompts
+
+permissions:
+  scopes:
+    # Jira
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    # Confluence (granular)
+    - read:page:confluence
+    - write:page:confluence
+    - write:comment:confluence
+    - search:confluence
+    - read:confluence-user
+    # Storage
+    - storage:app
+    # Teamwork Graph (per object type; every type a query starts from OR returns)
+    - read:graph:issue:jira
+    - read:graph:project:jira
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+    - read:graph:pull-request:external

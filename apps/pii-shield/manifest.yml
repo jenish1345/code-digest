@@ -1,0 +1,157 @@
+# App 3 — PII Shield (Category: Specialized Industries; bonus: Best MCP App)
+app:
+  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
+  runtime:
+    name: nodejs22.x
+  # Confluence is optional: only used to export the audit log.
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+
+modules:
+  # 1. Mask on JSM request create/update + comments. Runs AFTER Jira saves the request
+  #    (async). ignoreSelf stops our own rewrite from re-triggering us.
+  trigger:
+    - key: on-request-created
+      function: onRequestChanged
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:commented:issue
+      filter:
+        ignoreSelf: true
+
+  # 4. The same three actions back Rovo agents (Rovo Studio) AND external MCP clients.
+  rovo:mcp:
+    - key: pii-shield-mcp
+      name: PII Shield
+      tools:
+        - mask-text
+        - unmask-text
+        - scan-ticket
+
+  action:
+    - key: mask-text
+      name: Mask text
+      function: maskText
+      actionVerb: GET
+      description: Replaces personal data in text with tokens like [PATIENT_1] or [PHONE_1] using the Healthcare or Finance preset. Returns only masked text and token counts.
+      inputs:
+        text:
+          title: Text
+          type: string
+          required: true
+          description: Text that may contain personal data.
+        preset:
+          title: Preset
+          type: string
+          required: false
+          description: healthcare or finance (default from project settings).
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Store tokens in this ticket's vault so they can be restored later.
+    - key: unmask-text
+      name: Unmask text
+      function: unmaskText
+      actionVerb: GET
+      description: Restores token values for users in the permitted group only. Requires a reason; every call is audited. Others get the text back unchanged.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Ticket whose vault holds the tokens.
+        text:
+          title: Text
+          type: string
+          required: true
+          description: Masked text containing tokens.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: Why the real values are needed (recorded in the audit log).
+    - key: scan-ticket
+      name: Scan ticket
+      function: scanTicket
+      actionVerb: GET
+      description: Returns a JSM ticket's summary, description and comments with all personal data tokenized, plus a count of what was found by type.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: JSM ticket key, e.g. CLIN-7.
+
+  rovo:agent:
+    - key: pii-safe-triage-agent
+      name: Privacy-safe Triage
+      description: Triages JSM tickets using only tokenized text from PII Shield.
+      prompt: resource:prompts;agent.md
+      conversationStarters:
+        - Summarise this ticket safely
+        - What personal data was found in this ticket?
+      actions:
+        - scan-ticket
+        - mask-text
+
+  # 5. Compliance panel (agent view) + admin settings/audit page
+  jira:issuePanel:
+    - key: compliance-panel
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: PII Shield
+      icon: resource:assets;icon.svg
+  jira:adminPage:
+    - key: pii-shield-admin
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: PII Shield — settings & audit
+
+  llm:
+    - key: llm
+      model:
+        - claude
+
+  sql:
+    - key: main
+      engine: mysql
+
+  function:
+    - key: resolver
+      handler: index.resolver
+    - key: onRequestChanged
+      handler: index.onRequestChanged
+    - key: maskText
+      handler: index.maskText
+    - key: unmaskText
+      handler: index.unmaskText
+    - key: scanTicket
+      handler: index.scanTicket
+
+resources:
+  - key: assets
+    path: assets
+  - key: ui
+    path: src/frontend/index.jsx
+  - key: prompts
+    path: prompts
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:servicedesk-request
+    - storage:app
+    # Confluence export (optional app)
+    - write:page:confluence
+    - read:space:confluence

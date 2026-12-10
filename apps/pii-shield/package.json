@@ -1,0 +1,21 @@
+{
+  "name": "pii-shield",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "predeploy": "node ../../scripts/sync-shared.mjs",
+    "deploy": "forge deploy --non-interactive -e development",
+    "lint": "node ../../scripts/sync-shared.mjs && forge lint"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/kvs": "^2.1.4",
+    "@forge/llm": "^1.1.1",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "@forge/sql": "^4.0.12",
+    "react": "^18.3.1"
+  }
+}

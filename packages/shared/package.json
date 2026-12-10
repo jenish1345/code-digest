@@ -1,0 +1,8 @@
+{
+  "name": "@cg/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Helpers shared by the three Forge apps. Copied into each app by scripts/sync-shared.mjs before deploy.",
+  "exports": { "./*": "./src/*.js" }
+}

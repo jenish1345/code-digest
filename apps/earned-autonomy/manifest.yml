@@ -1,0 +1,155 @@
+# App 2 — Earned Autonomy (Category: Apps for Software Teams; bonus: Best Rovo Agent)
+# Jira-only app. Bitbucket workspace scopes cannot be combined with Jira site scopes in one
+# Forge app ("Workspace scopes can not be used with site scopes"), so this app drafts a
+# patch + PR description instead of creating the PR. See docs/PROPOSAL.md §2.
+app:
+  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
+  runtime:
+    name: nodejs22.x
+
+modules:
+  rovo:agent:
+    - key: earned-autonomy-agent
+      name: Earned Autonomy Coder
+      description: Plans a change for a Jira issue and drafts a patch and PR description, with permissions that grow with its track record per task type.
+      prompt: resource:prompts;agent.md
+      conversationStarters:
+        - Plan and draft a fix for this issue
+        - What am I allowed to do on this issue, and why?
+        - Grade my last attempt against the acceptance criteria
+      actions:
+        - get-trust-score
+        - draft-change
+        - grade-change
+        - request-human-review
+      skills:
+        - trust-gate
+
+  # Reusable skill: "always check trust before acting, escalate when blocked".
+  rovo:skill:
+    - key: trust-gate
+      source:
+        dir: skills/trust-gate
+      dependencies:
+        tools:
+          - get-trust-score
+          - request-human-review
+
+  action:
+    - key: get-trust-score
+      name: Get trust score
+      function: getTrustScore
+      actionVerb: GET
+      description: Returns the agent's trust score, autonomy level (L0-L3), record and allowed operations for a Jira issue's task type.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Jira issue key, e.g. EA-12.
+    - key: draft-change
+      name: Draft change
+      function: draftChange
+      actionVerb: CREATE
+      description: Saves a plan, unified-diff patch and PR description for an issue as an attempt. Refused at L0 (suggest only returns the plan but stores nothing executable).
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Jira issue key.
+        plan:
+          title: Plan
+          type: string
+          required: true
+          description: Step-by-step plan in Markdown.
+        patch:
+          title: Patch
+          type: string
+          required: false
+          description: Unified diff.
+        prDescription:
+          title: PR description
+          type: string
+          required: false
+          description: Markdown PR description.
+    - key: grade-change
+      name: Grade change
+      function: gradeChange
+      actionVerb: GET
+      description: Scores an attempt against the issue's acceptance criteria (0-100, per-criterion pass/fail with reasons).
+      inputs:
+        attemptId:
+          title: Attempt id
+          type: string
+          required: true
+          description: Id returned by draft-change.
+    - key: request-human-review
+      name: Request human review
+      function: requestHumanReview
+      actionVerb: CREATE
+      description: Routes an attempt to the number of reviewers its autonomy level requires and posts a review request comment on the issue.
+      inputs:
+        attemptId:
+          title: Attempt id
+          type: string
+          required: true
+          description: Id returned by draft-change.
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: Why review is requested (e.g. escalated by low trust).
+
+  jira:issuePanel:
+    - key: autonomy-panel
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: Agent autonomy
+      icon: resource:assets;icon.svg
+
+  jira:projectPage:
+    - key: audit-page
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: Agent audit log
+
+  llm:
+    - key: llm
+      model:
+        - claude
+
+  sql:
+    - key: main
+      engine: mysql
+
+  function:
+    - key: resolver
+      handler: index.resolver
+    - key: getTrustScore
+      handler: index.getTrustScore
+    - key: draftChange
+      handler: index.draftChange
+    - key: gradeChange
+      handler: index.gradeChange
+    - key: requestHumanReview
+      handler: index.requestHumanReview
+
+resources:
+  - key: assets
+    path: assets
+  - key: ui
+    path: src/frontend/index.jsx
+  - key: prompts
+    path: prompts
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
