@@ -10,7 +10,7 @@ import { createLlm } from './shared/llm.js';
 import { createDb } from './shared/db.js';
 import { migrations } from './db/migrations.js';
 import { createRepo } from './lib/repo.js';
-import { Q_ISSUE_PRS, Q_PAGE_PEOPLE, Q_USER_TEAMS, issueAri, pageAri, userAri } from './lib/enrich.js';
+import { Q_ISSUE_PRS, Q_PAGE_CREATOR, Q_PAGE_OWNERS, Q_USER_TEAMS, issueAri, pageAri, userAri } from './lib/enrich.js';
 import { createConfluenceAccess } from './lib/confluence-access.js';
 import {
   askAuthorAdf,
@@ -222,7 +222,10 @@ r.define('graphCheck', async ({ context }) => {
   const ext = context.extension ?? {};
   const probes = [['teams of current user', Q_USER_TEAMS, { userId: userAri(context.accountId) }, 'alreadydone_userTeams']];
   if (ext.issue?.id) probes.push(['linked PRs of this issue', Q_ISSUE_PRS, { id: issueAri(context.cloudId, ext.issue.id) }, 'alreadydone_issuePrs']);
-  if (ext.content?.id) probes.push(['creator/owner of this page', Q_PAGE_PEOPLE, { id: pageAri(context.cloudId, ext.content.id) }, 'alreadydone_pagePeople']);
+  if (ext.content?.id) {
+    probes.push(['owners of this page', Q_PAGE_OWNERS, { id: pageAri(context.cloudId, ext.content.id) }, 'alreadydone_pageOwners']);
+    probes.push(['creator of this page', Q_PAGE_CREATOR, { id: pageAri(context.cloudId, ext.content.id) }, 'alreadydone_pageCreator']);
+  }
   for (const [label, q, vars, op] of probes) {
     try {
       const { data } = await createGraphClient({

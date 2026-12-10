@@ -10,8 +10,12 @@ export const userAri = (accountId) => `ari:cloud:identity::user/${accountId}`;
 
 const nodes = (conn) => (conn?.edges ?? []).map((e) => e?.node).filter(Boolean);
 
-export const Q_PAGE_PEOPLE = `query alreadydone_pagePeople($id: ID!) {
+// Creator and owners are separate operations: on 8 Dec 2026 a combined query failed as a whole
+// ("Permission checks are temporarily unavailable" + null cypherQueryV2), losing both fields.
+export const Q_PAGE_CREATOR = `query alreadydone_pageCreator($id: ID!) {
   confluencePageCreator(id: $id, first: 1) { edges { node { ... on AtlassianUser { id accountId name } } } }
+}`;
+export const Q_PAGE_OWNERS = `query alreadydone_pageOwners($id: ID!) {
   confluencePageOwners(id: $id, first: 1) { edges { node { ... on AtlassianUser { id accountId name } } } }
 }`;
 
@@ -58,22 +62,22 @@ export async function enrichMatches({ graph, cloudId, matches, lookupName }) {
       let { authorAccountId, authorName } = m;
 
       if (m.type === 'page') {
-        try {
-          const { data } = await graph.query(Q_PAGE_PEOPLE, { id: pageAri(cloudId, m.id) }, 'alreadydone_pagePeople');
-          const creator = nodes(data.confluencePageCreator)[0];
-          const owner = nodes(data.confluencePageOwners)[0];
-          const who = owner ?? creator;
-          if (who?.accountId) {
-            authorAccountId = who.accountId;
-            authorName = who.name ?? authorName;
-          }
-          if (creator?.accountId && owner?.accountId && creator.accountId !== owner.accountId) {
-            extra.creatorName = creator.name;
-          }
+        const id = pageAri(cloudId, m.id);
+        const [ownerRes, creatorRes] = await Promise.allSettled([
+          graph.query(Q_PAGE_OWNERS, { id }, 'alreadydone_pageOwners'),
+          graph.query(Q_PAGE_CREATOR, { id }, 'alreadydone_pageCreator'),
+        ]);
+        const owner = ownerRes.status === 'fulfilled' ? nodes(ownerRes.value.data.confluencePageOwners)[0] : null;
+        const creator = creatorRes.status === 'fulfilled' ? nodes(creatorRes.value.data.confluencePageCreator)[0] : null;
+        if (ownerRes.status === 'rejected') notes.push(`Page owner lookup failed for "${m.title}": ${ownerRes.reason.message.slice(0, 160)}`);
+        if (creatorRes.status === 'rejected') notes.push(`Page creator lookup failed for "${m.title}": ${creatorRes.reason.message.slice(0, 160)}`);
+        const who = owner ?? creator;
+        if (who?.accountId) {
+          authorAccountId = who.accountId;
+          authorName = who.name ?? authorName;
           extra.authorSource = 'teamwork-graph';
-        } catch (e) {
-          notes.push(`Page people lookup failed for "${m.title}": ${e.message.slice(0, 160)}`);
         }
+        if (creator?.accountId && owner?.accountId && creator.accountId !== owner.accountId) extra.creatorName = creator.name;
       }
 
       if (m.type === 'issue') {

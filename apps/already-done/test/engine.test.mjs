@@ -169,8 +169,8 @@ test('enrichMatches uses graph people, teams and PRs with ARIs', async () => {
     sleep: async () => {},
     request: async (q, vars, op) => {
       calls.push([op, vars]);
-      if (op === 'alreadydone_pagePeople')
-        return res({ data: { confluencePageCreator: { edges: [{ node: { id: 'u1', accountId: 'acc-2', name: 'Ana Ruiz' } }] }, confluencePageOwners: { edges: [] } } });
+      if (op === 'alreadydone_pageCreator') return res({ data: { confluencePageCreator: { edges: [{ node: { id: 'u1', accountId: 'acc-2', name: 'Ana Ruiz' } }] } } });
+      if (op === 'alreadydone_pageOwners') return res({ errors: [{ message: 'Permission checks are temporarily unavailable.' }] });
       if (op === 'alreadydone_userTeams')
         return res({ data: { atlassianUserInTeams: { edges: [{ node: { id: 't1', displayName: 'Procurement Ops', profileUrl: 'https://x/t1' } }] } } });
       if (op === 'alreadydone_issuePrs')
@@ -186,13 +186,13 @@ test('enrichMatches uses graph people, teams and PRs with ARIs', async () => {
       { type: 'issue', id: '10001', key: 'ADW-1', title: 'x', authorAccountId: 'acc-2', authorName: 'Ana' },
     ],
   });
-  assert.deepEqual(calls[0], ['alreadydone_pagePeople', { id: pageAri('cloud-1', '42') }]);
+  assert.ok(calls.some(([op, v]) => op === 'alreadydone_pageCreator' && v.id === pageAri('cloud-1', '42')));
   assert.ok(calls.some(([op, v]) => op === 'alreadydone_userTeams' && v.userId === userAri('acc-2')));
   assert.equal(calls.filter(([op]) => op === 'alreadydone_userTeams').length, 1, 'team lookup cached per user');
   assert.equal(out.matches[0].authorName, 'Ana Ruiz');
   assert.equal(out.matches[0].teamName, 'Procurement Ops');
   assert.equal(out.matches[1].extra.prCount, 1);
-  assert.deepEqual(out.notes, []);
+  assert.ok(out.notes.every((n) => /owner lookup failed/.test(n)), 'owner failure noted, creator still used');
 });
 
 test('enrichMatches turns graph errors into notes and keeps REST data', async () => {
@@ -273,7 +273,8 @@ test('getView: computes once as the user, enriches once, caches, and honours Not
     sleep: async () => {},
     request: async (q, v, op) => {
       graphCalls++;
-      if (op === 'alreadydone_pagePeople') return res({ data: { confluencePageCreator: { edges: [{ node: { accountId: 'acc-2', name: 'Ana' } }] }, confluencePageOwners: { edges: [] } } });
+      if (op === 'alreadydone_pageCreator') return res({ data: { confluencePageCreator: { edges: [{ node: { accountId: 'acc-2', name: 'Ana' } }] } } });
+      if (op === 'alreadydone_pageOwners') return res({ data: { confluencePageOwners: { edges: [] } } });
       return res({ data: { atlassianUserInTeams: { edges: [] } } });
     },
   });
