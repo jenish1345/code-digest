@@ -1,0 +1,108 @@
+// Teamwork Graph enrichment for the top matches, run AS THE USER.
+// Shapes verified on 8 Dec 2026 by introspection (see docs/teamwork-graph-curated-queries.md):
+//   confluencePageCreator / confluencePageOwners(id: page ARI) → AtlassianUser { accountId name }
+//   atlassianUserInTeams(userId: user ARI)                     → AtlassianTeam { id displayName profileUrl }
+//   jiraWorkItemLinkedExternalPullRequests(id: issue ARI)      → ExternalPullRequest { title url status }
+
+export const pageAri = (cloudId, pageId) => `ari:cloud:confluence:${cloudId}:page/${pageId}`;
+export const issueAri = (cloudId, issueId) => `ari:cloud:jira:${cloudId}:issue/${issueId}`;
+export const userAri = (accountId) => `ari:cloud:identity::user/${accountId}`;
+
+const nodes = (conn) => (conn?.edges ?? []).map((e) => e?.node).filter(Boolean);
+
+export const Q_PAGE_PEOPLE = `query alreadydone_pagePeople($id: ID!) {
+  confluencePageCreator(id: $id, first: 1) { edges { node { ... on AtlassianUser { id accountId name } } } }
+  confluencePageOwners(id: $id, first: 1) { edges { node { ... on AtlassianUser { id accountId name } } } }
+}`;
+
+export const Q_USER_TEAMS = `query alreadydone_userTeams($userId: ID!) {
+  atlassianUserInTeams(userId: $userId, first: 5) {
+    edges { node { ... on AtlassianTeam { id displayName profileUrl } } }
+  }
+}`;
+
+export const Q_ISSUE_PRS = `query alreadydone_issuePrs($id: ID!) {
+  jiraWorkItemLinkedExternalPullRequests(id: $id, first: 5) {
+    edges { node { ... on ExternalPullRequest { title url status displayId } } }
+  }
+}`;
+
+/**
+ * Adds author (name, accountId), team (name, url) and linked PRs to each match.
+ * Every graph failure becomes a note; REST data already on the match stays as the fallback.
+ * `lookupName(accountId)` resolves names the graph didn't return (REST user lookup).
+ */
+export async function enrichMatches({ graph, cloudId, matches, lookupName }) {
+  const notes = [];
+  const teamCache = new Map();
+
+  async function teamsOf(accountId) {
+    if (!teamCache.has(accountId)) {
+      teamCache.set(
+        accountId,
+        graph
+          .query(Q_USER_TEAMS, { userId: userAri(accountId) }, 'alreadydone_userTeams')
+          .then(({ data }) => nodes(data.atlassianUserInTeams))
+          .catch((e) => {
+            notes.push(`Teams lookup failed: ${e.message.slice(0, 160)}`);
+            return [];
+          }),
+      );
+    }
+    return teamCache.get(accountId);
+  }
+
+  const out = await Promise.all(
+    matches.map(async (m) => {
+      const extra = { ...(m.extra ?? {}) };
+      let { authorAccountId, authorName } = m;
+
+      if (m.type === 'page') {
+        try {
+          const { data } = await graph.query(Q_PAGE_PEOPLE, { id: pageAri(cloudId, m.id) }, 'alreadydone_pagePeople');
+          const creator = nodes(data.confluencePageCreator)[0];
+          const owner = nodes(data.confluencePageOwners)[0];
+          const who = owner ?? creator;
+          if (who?.accountId) {
+            authorAccountId = who.accountId;
+            authorName = who.name ?? authorName;
+          }
+          if (creator?.accountId && owner?.accountId && creator.accountId !== owner.accountId) {
+            extra.creatorName = creator.name;
+          }
+          extra.authorSource = 'teamwork-graph';
+        } catch (e) {
+          notes.push(`Page people lookup failed for "${m.title}": ${e.message.slice(0, 160)}`);
+        }
+      }
+
+      if (m.type === 'issue') {
+        try {
+          const { data } = await graph.query(Q_ISSUE_PRS, { id: issueAri(cloudId, m.id) }, 'alreadydone_issuePrs');
+          const prs = nodes(data.jiraWorkItemLinkedExternalPullRequests);
+          extra.prs = prs.slice(0, 3).map((p) => ({ title: p.title ?? p.displayId, url: p.url, status: p.status }));
+          extra.prCount = prs.length;
+        } catch (e) {
+          notes.push(`Linked PR lookup failed for ${m.key}: ${e.message.slice(0, 160)}`);
+        }
+      }
+
+      if (authorAccountId && !authorName && lookupName) {
+        authorName = await lookupName(authorAccountId).catch(() => null);
+      }
+
+      let teamName = null;
+      let teamUrl = null;
+      if (authorAccountId) {
+        const teams = await teamsOf(authorAccountId);
+        if (teams.length) {
+          teamName = teams[0].displayName ?? null;
+          teamUrl = teams[0].profileUrl ?? null;
+          extra.otherTeams = teams.slice(1, 3).map((t) => t.displayName).filter(Boolean);
+        }
+      }
+      return { ...m, authorAccountId, authorName, teamName, teamUrl, extra };
+    }),
+  );
+  return { matches: out, notes: [...new Set(notes)] };
+}

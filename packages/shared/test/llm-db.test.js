@@ -36,6 +36,19 @@ test('structured() falls back to JSON in text and validates it', async () => {
   await assert.rejects(() => bad.structured(call), (e) => e instanceof LlmError && /one of/.test(e.message));
 });
 
+test('structured() sends temperature and retries without it if rejected', async () => {
+  const seen = [];
+  const llm = createLlm({
+    chat: async (req) => {
+      seen.push(req.temperature);
+      if (req.temperature !== undefined) throw new Error('temperature is not supported for this model');
+      return { choices: [{ message: { tool_calls: [{ function: { arguments: '{"verdict":"related","score":30}' } }] } }] };
+    },
+  });
+  assert.equal((await llm.structured({ ...call, temperature: 0 })).value.score, 30);
+  assert.deepEqual(seen, [0, undefined]);
+});
+
 test('structured() times out', async () => {
   const llm = createLlm({ chat: () => new Promise(() => {}), timeoutMs: 20 });
   await assert.rejects(() => llm.structured(call), /timed out/);

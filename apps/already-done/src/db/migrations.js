@@ -66,3 +66,11 @@ export const migrations = [
     )`,
   },
 ];
+
+// Day 2: graph enrichment is stored on the match; runs remember whether it happened.
+migrations.push(
+  { name: 'v005_matches_extra', ddl: 'ALTER TABLE matches ADD COLUMN extra JSON NULL' },
+  { name: 'v006_runs_enriched', ddl: 'ALTER TABLE match_runs ADD COLUMN enriched BOOLEAN NOT NULL DEFAULT FALSE' },
+  { name: 'v007_matches_team_url', ddl: 'ALTER TABLE matches ADD COLUMN team_url VARCHAR(1024) NULL' },
+  { name: 'v008_matches_target_key', ddl: 'ALTER TABLE matches ADD COLUMN target_key VARCHAR(64) NULL' },
+);

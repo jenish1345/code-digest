@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test packages/shared/test/*.test.js scripts/test/*.test.mjs",
+    "test": "node scripts/sync-shared.mjs >/dev/null && node --test packages/shared/test/*.test.js scripts/test/*.test.mjs apps/*/test/*.test.mjs",
     "sync-shared": "node scripts/sync-shared.mjs",
     "seed:already-done": "node apps/already-done/seed/seed.mjs",
     "seed:earned-autonomy": "node apps/earned-autonomy/seed/seed.mjs",

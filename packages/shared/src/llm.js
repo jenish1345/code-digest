@@ -79,24 +79,34 @@ export function createLlm({ chat, timeoutMs = 15000 } = {}) {
     toolDescription,
     schema,
     maxTokens = 800,
+    temperature,
   }) {
+    const request = {
+      model: MODELS[tier] ?? tier,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      max_completion_tokens: maxTokens,
+      tools: [{ type: 'function', function: { name: toolName, description: toolDescription, parameters: schema } }],
+      tool_choice: { type: 'function', function: { name: toolName } },
+      ...(temperature === undefined ? {} : { temperature }),
+    };
     let res;
     try {
-      res = await withTimeout(
-        chat({
-          model: MODELS[tier] ?? tier,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-          max_completion_tokens: maxTokens,
-          tools: [{ type: 'function', function: { name: toolName, description: toolDescription, parameters: schema } }],
-          tool_choice: { type: 'function', function: { name: toolName } },
-        }),
-        timeoutMs,
-      );
+      res = await withTimeout(chat(request), timeoutMs);
     } catch (e) {
-      throw e instanceof LlmError ? e : new LlmError(`LLM call failed: ${e.message}`, { cause: e });
+      // Some models reject sampling parameters: retry once with the model's defaults.
+      if (temperature !== undefined && !(e instanceof LlmError) && /temperature/i.test(e.message ?? '')) {
+        delete request.temperature;
+        try {
+          res = await withTimeout(chat(request), timeoutMs);
+        } catch (e2) {
+          throw e2 instanceof LlmError ? e2 : new LlmError(`LLM call failed: ${e2.message}`, { cause: e2 });
+        }
+      } else {
+        throw e instanceof LlmError ? e : new LlmError(`LLM call failed: ${e.message}`, { cause: e });
+      }
     }
     const message = res?.choices?.[0]?.message ?? {};
     let value = message.tool_calls?.[0]?.function?.arguments;

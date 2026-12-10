@@ -36,6 +36,20 @@ modules:
       render: native
       title: Already done?
       icon: resource:assets;icon.svg
+  # Shows up automatically in every issue's sidebar (no "add panel" click needed).
+  jira:issueContext:
+    - key: already-done-issue-context
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: Already done?
+      label: Already done?
+      status:
+        type: lozenge
+        value:
+          label: Check prior work
+          type: new
   confluence:contentBylineItem:
     - key: already-done-byline
       resource: ui
@@ -150,6 +164,7 @@ permissions:
     - write:page:confluence
     - write:comment:confluence
     - search:confluence
+    - read:content.permission:confluence   # check a user can read a page before showing it
     - read:confluence-user
     # Storage
     - storage:app
