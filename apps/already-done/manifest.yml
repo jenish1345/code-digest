@@ -1,7 +1,7 @@
 # App 1 — Already Done (Category: Apps for Business Teams; bonus: Teamwork Graph)
 # `forge register` in this folder replaces the app id below.
 app:
-  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
+  id: ari:cloud:ecosystem::app/0793b116-5959-4333-9af4-0aa6777df80c
   runtime:
     name: nodejs22.x
   # Jira panel + Confluence byline in ONE app => multi-app compatibility (Jira/Confluence only).
@@ -146,6 +146,7 @@ permissions:
     - read:jira-user
     # Confluence (granular)
     - read:page:confluence
+    - read:confluence-content.summary   # required by avi:confluence:created:page
     - write:page:confluence
     - write:comment:confluence
     - search:confluence
