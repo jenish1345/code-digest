@@ -220,7 +220,7 @@ export function createRepo(db) {
         `SELECT f.action, f.hours_saved AS hours, f.created_at AS at, m.title, m.target_url AS url, m.author_name AS author,
                 r.source_title AS sourceTitle
          FROM feedback f JOIN matches m ON m.id = f.match_id JOIN match_runs r ON r.id = m.run_id
-         ORDER BY f.id DESC LIMIT 10`,
+         ORDER BY f.created_at DESC, f.id DESC LIMIT 10`,
       );
       return {
         reuses: num(totals?.reuses),
