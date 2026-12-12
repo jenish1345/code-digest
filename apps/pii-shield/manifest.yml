@@ -108,6 +108,20 @@ modules:
       render: native
       title: PII Shield
       icon: resource:assets;icon.svg
+  # Visible on every ticket without adding a panel.
+  jira:issueContext:
+    - key: pii-shield-context
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: PII Shield
+      label: PII Shield
+      status:
+        type: lozenge
+        value:
+          label: Protected
+          type: success
   jira:adminPage:
     - key: pii-shield-admin
       resource: ui
@@ -115,6 +129,12 @@ modules:
         function: resolver
       render: native
       title: PII Shield — settings & audit
+
+  # "Scan all tickets" queues one job per ticket (UI calls are capped at 25 s).
+  consumer:
+    - key: pii-scan-consumer
+      queue: pii-scan
+      function: scanWorker
 
   llm:
     - key: llm
@@ -131,11 +151,14 @@ modules:
     - key: onRequestChanged
       handler: index.onRequestChanged
     - key: maskText
-      handler: index.maskText
+      handler: index.maskTextAction
     - key: unmaskText
-      handler: index.unmaskText
+      handler: index.unmaskTextAction
     - key: scanTicket
-      handler: index.scanTicket
+      handler: index.scanTicketAction
+    - key: scanWorker
+      handler: index.scanWorker
+      timeoutSeconds: 180
 
 resources:
   - key: assets

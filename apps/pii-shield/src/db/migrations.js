@@ -30,4 +30,9 @@ export const migrations = [
       INDEX idx_unmask_account (account_id, at)
     )`,
   },
+  {
+    name: 'v003_scans_source_bulk',
+    ddl: "ALTER TABLE scans MODIFY COLUMN trigger_source ENUM('event','mcp','action','panel','bulk','rovo') NOT NULL",
+  },
+  { name: 'v004_scans_changed', ddl: 'ALTER TABLE scans ADD COLUMN changed BOOLEAN NOT NULL DEFAULT FALSE' },
 ];
