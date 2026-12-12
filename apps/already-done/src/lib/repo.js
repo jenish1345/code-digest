@@ -155,19 +155,38 @@ export function createRepo(db) {
     },
 
     // ---------- Refresh, don't redo ----------
-    async createRefresh({ matchId, draft, createdBy }) {
+    async createPendingRefresh({ matchId, whatChanged, createdBy }) {
       const res = await db.exec(
-        "INSERT INTO refreshes (match_id, draft_md, status, created_by) VALUES (?, ?, 'draft', ?)",
+        "INSERT INTO refreshes (match_id, draft_md, status, created_by, what_changed) VALUES (?, '{}', 'pending', ?, ?)",
         matchId,
-        JSON.stringify(draft),
         createdBy,
+        String(whatChanged ?? '').slice(0, 1000),
       );
       return Number(res.insertId);
     },
 
+    async saveRefreshDraft(id, draft) {
+      await db.exec("UPDATE refreshes SET draft_md = ?, status = 'draft', error = NULL WHERE id = ?", JSON.stringify(draft), id);
+    },
+
+    async failRefresh(id, message) {
+      await db.exec("UPDATE refreshes SET status = 'failed', error = ? WHERE id = ?", String(message).slice(0, 500), id);
+    },
+
     async getRefresh(id) {
       const r = (await db.rows('SELECT * FROM refreshes WHERE id = ?', id))[0];
-      return r ? { id: Number(r.id), matchId: Number(r.match_id), draft: parse(r.draft_md), status: r.status, newPageId: r.new_page_id, createdBy: r.created_by } : null;
+      return r
+        ? {
+            id: Number(r.id),
+            matchId: Number(r.match_id),
+            draft: parse(r.draft_md),
+            status: r.status,
+            error: r.error,
+            whatChanged: r.what_changed,
+            newPageId: r.new_page_id,
+            createdBy: r.created_by,
+          }
+        : null;
     },
 
     async markRefreshPublished(id, newPageId, authorNotified) {

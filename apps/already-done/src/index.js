@@ -5,6 +5,7 @@ import Resolver from '@forge/resolver';
 import { chat } from '@forge/llm';
 import { kvs } from '@forge/kvs';
 import { sql, migrationRunner } from '@forge/sql';
+import { Queue } from '@forge/events';
 import { createGraphClient } from './shared/graph.js';
 import { createLlm } from './shared/llm.js';
 import { createDb } from './shared/db.js';
@@ -88,33 +89,82 @@ async function sourceFromContext(context, req) {
 // ---------- Refresh, don't redo (shared by the panel and the Rovo agent) ----------
 const today = () => new Date().toISOString().slice(0, 10);
 
-async function draftRefreshCore({ matchId, whatChanged = '', accountId }) {
+const refreshQueue = new Queue({ key: 'refresh-drafts' });
+const llmDraft = createLlm({ chat, timeoutMs: 90000 }); // background worker: no 25 s UI limit
+
+/**
+ * Step 1 (user is present, fast): check the match, record a pending draft, queue the work.
+ * The user must be able to read the original page; the worker runs as the app.
+ */
+async function requestRefreshDraft({ matchId, whatChanged = '', accountId }) {
   const match = await repo.getMatch(Number(matchId));
   if (!match) throw new Error('That match no longer exists. Refresh the panel.');
   if (match.type !== 'page') throw new Error('Refresh works on Confluence pages. For a Jira issue, use Reuse or Ask author.');
-  const req = asUser(accountId);
-  const original = await loadPageSource(req.confluence, match.id);
-  let source = { title: match.source.title, text: '' };
+  const check = await asUser(accountId).confluence(`/wiki/api/v2/pages/${match.id}`);
+  if (!check.ok) throw new Error("You can't open the original page, so it can't be refreshed.");
+  const draftId = await repo.createPendingRefresh({ matchId: match.matchId, whatChanged, createdBy: accountId });
+  await refreshQueue.push({ body: { draftId } });
+  await db.audit.record({ actor: accountId, action: 'refresh_requested', target: `page:${match.id}`, detail: { draftId } });
+  return { draftId, status: 'pending', title: refreshTitle(match.title, today()), original: match.title };
+}
+
+/** Step 2 (background worker, as the app): read original + new work, ask Forge LLM for the delta. */
+export async function refreshWorker(event) {
+  const draftId = Number(event?.body?.draftId ?? event?.payload?.body?.draftId);
+  const draft = await repo.getRefresh(draftId);
+  if (!draft || draft.status !== 'pending') return;
   try {
-    if (match.source.type === 'jira_issue') source = await loadJiraSource(req.jira, match.source.id);
-    else if (match.source.type === 'confluence_page') source = await loadPageSource(req.confluence, match.source.id);
-  } catch {
-    // agent goals have no stored text; the title is enough
+    const match = await repo.getMatch(draft.matchId);
+    const app = asApp();
+    const original = await loadPageSource(app.confluence, match.id);
+    let source = { title: match.source.title, text: '' };
+    try {
+      if (match.source.type === 'jira_issue') source = await loadJiraSource(app.jira, match.source.id);
+      else if (match.source.type === 'confluence_page') source = await loadPageSource(app.confluence, match.source.id);
+    } catch {
+      // agent goals have no stored text; the title is enough
+    }
+    const staleSince = match.updatedAt ? String(match.updatedAt).slice(0, 10) : null;
+    const user = buildRefreshPrompt({ original: { ...original, title: match.title }, source, whatChanged: draft.whatChanged, staleSince });
+    let value;
+    for (const tier of ['smart', 'fast']) {
+      try {
+        ({ value } = await llmDraft.structured({
+          tier,
+          system: REFRESH_SYSTEM,
+          user,
+          toolName: 'record_refresh',
+          toolDescription: 'Record the refresh: summary, what is still valid, and what changed.',
+          schema: REFRESH_SCHEMA,
+          maxTokens: 1400,
+          temperature: 0,
+        }));
+        break;
+      } catch (e) {
+        console.warn(`[already-done] refresh draft with ${tier} failed: ${e.message}`);
+        if (tier === 'fast') throw e;
+      }
+    }
+    await repo.saveRefreshDraft(draftId, value);
+    console.log(`[already-done] refresh draft ${draftId} ready`);
+  } catch (e) {
+    console.error('[already-done] refresh worker failed', e);
+    await repo.failRefresh(draftId, e.message);
   }
-  const staleSince = match.updatedAt ? String(match.updatedAt).slice(0, 10) : null;
-  const { value } = await llm.structured({
-    tier: 'fast',
-    system: REFRESH_SYSTEM,
-    user: buildRefreshPrompt({ original: { ...original, title: match.title }, source, whatChanged, staleSince }),
-    toolName: 'record_refresh',
-    toolDescription: 'Record the refresh: summary, what is still valid, and what changed.',
-    schema: REFRESH_SCHEMA,
-    maxTokens: 1000,
-    temperature: 0,
-  });
-  const draftId = await repo.createRefresh({ matchId: match.matchId, draft: value, createdBy: accountId });
-  await db.audit.record({ actor: accountId, action: 'refresh_draft', target: `page:${match.id}`, detail: { draftId } });
-  return { draftId, title: refreshTitle(match.title, today()), preview: refreshPreview(value), original: match.title };
+}
+
+async function refreshStatus({ draftId }) {
+  const d = await repo.getRefresh(Number(draftId));
+  if (!d) throw new Error('That draft no longer exists.');
+  const match = await repo.getMatch(d.matchId);
+  return {
+    draftId: d.id,
+    status: d.status,
+    title: refreshTitle(match.title, today()),
+    original: match.title,
+    preview: d.status === 'draft' ? refreshPreview(d.draft) : null,
+    error: d.error,
+  };
 }
 
 async function publishRefreshCore({ draftId, accountId }) {
@@ -122,6 +172,8 @@ async function publishRefreshCore({ draftId, accountId }) {
   if (!draft) throw new Error('That draft no longer exists. Draft it again.');
   const match = await repo.getMatch(draft.matchId);
   const base = await baseUrl();
+  if (draft.status === 'pending') throw new Error('The draft is still being written. Try again in a few seconds.');
+  if (draft.status === 'failed') throw new Error(`The draft failed: ${draft.error}. Draft it again.`);
   if (draft.status === 'published') {
     return { url: `${base}/wiki/pages/viewpage.action?pageId=${draft.newPageId}`, title: refreshTitle(match.title, today()), alreadyPublished: true };
   }
@@ -317,7 +369,15 @@ r.define('notSame', async ({ payload, context }) => {
 
 r.define('draftRefresh', async ({ payload, context }) => {
   try {
-    return { ok: true, ...(await draftRefreshCore({ matchId: payload?.matchId, whatChanged: payload?.whatChanged, accountId: context.accountId })) };
+    return { ok: true, ...(await requestRefreshDraft({ matchId: payload?.matchId, whatChanged: payload?.whatChanged, accountId: context.accountId })) };
+  } catch (e) {
+    return { ok: false, message: e.message };
+  }
+});
+
+r.define('refreshStatus', async ({ payload }) => {
+  try {
+    return { ok: true, ...(await refreshStatus({ draftId: payload?.draftId })) };
   } catch (e) {
     return { ok: false, message: e.message };
   }
@@ -488,9 +548,26 @@ export async function findPriorWork(payload, context) {
 
 const rovoAccount = (payload, context) => context?.principal?.accountId ?? context?.accountId ?? payload?.context?.accountId ?? null;
 
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+/** Rovo: queue the draft, then wait up to ~20 s for it; if still writing, say so and give the id. */
 export async function draftRefresh(payload, context) {
   try {
-    return await draftRefreshCore({ matchId: payload?.matchId, whatChanged: payload?.whatChanged, accountId: rovoAccount(payload, context) });
+    const req = await requestRefreshDraft({ matchId: payload?.matchId, whatChanged: payload?.whatChanged, accountId: rovoAccount(payload, context) });
+    for (let i = 0; i < 10; i++) {
+      await sleep(2000);
+      const st = await refreshStatus({ draftId: req.draftId });
+      if (st.status !== 'pending') return st;
+    }
+    return { ...req, message: 'Still writing the draft. Call get-refresh-draft with this draftId in a few seconds.' };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+export async function getRefreshDraft(payload) {
+  try {
+    return await refreshStatus({ draftId: payload?.draftId });
   } catch (e) {
     return { error: e.message };
   }

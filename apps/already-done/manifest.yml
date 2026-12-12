@@ -80,6 +80,7 @@ modules:
       actions:
         - find-prior-work
         - draft-refresh
+        - get-refresh-draft
         - publish-refresh
 
   action:
@@ -110,6 +111,17 @@ modules:
           type: string
           required: false
           description: Anything the user said has changed since the original was written.
+    - key: get-refresh-draft
+      name: Get refresh draft
+      function: getRefreshDraft
+      actionVerb: GET
+      description: Returns the status and preview of a refresh draft (pending, draft, failed or published).
+      inputs:
+        draftId:
+          title: Draft id
+          type: string
+          required: true
+          description: draftId returned by draft-refresh.
     - key: publish-refresh
       name: Publish refresh
       function: publishRefresh
@@ -121,6 +133,12 @@ modules:
           type: string
           required: true
           description: draftId returned by draft-refresh.
+
+  # Refresh drafts are written in the background: UI calls are capped at 25 s.
+  consumer:
+    - key: refresh-consumer
+      queue: refresh-drafts
+      function: refreshWorker
 
   llm:
     - key: llm
@@ -144,6 +162,11 @@ modules:
       handler: index.draftRefresh
     - key: publishRefresh
       handler: index.publishRefresh
+    - key: getRefreshDraft
+      handler: index.getRefreshDraft
+    - key: refreshWorker
+      handler: index.refreshWorker
+      timeoutSeconds: 180
 
 resources:
   - key: assets

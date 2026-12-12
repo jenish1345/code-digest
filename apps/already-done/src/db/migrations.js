@@ -74,3 +74,10 @@ migrations.push(
   { name: 'v007_matches_team_url', ddl: 'ALTER TABLE matches ADD COLUMN team_url VARCHAR(1024) NULL' },
   { name: 'v008_matches_target_key', ddl: 'ALTER TABLE matches ADD COLUMN target_key VARCHAR(64) NULL' },
 );
+
+// Day 3: refresh drafts are written by a background worker (UI calls are capped at 25 s).
+migrations.push(
+  { name: 'v009_refresh_status', ddl: "ALTER TABLE refreshes MODIFY COLUMN status ENUM('pending','draft','published','discarded','failed') NOT NULL DEFAULT 'pending'" },
+  { name: 'v010_refresh_error', ddl: 'ALTER TABLE refreshes ADD COLUMN error VARCHAR(500) NULL' },
+  { name: 'v011_refresh_changed', ddl: 'ALTER TABLE refreshes ADD COLUMN what_changed VARCHAR(1000) NULL' },
+);

@@ -10,6 +10,7 @@ When the user describes something they're about to do, or asks "has anyone done 
 Refresh, don't redo (only for matches with `type: "page"`):
 a. Ask what has changed, briefly (the user may skip this).
 b. Call `draft-refresh` with that match's `matchId` and their answer as `whatChanged`.
+   If it returns `status: "pending"`, wait a moment and call `get-refresh-draft` with the `draftId` until it is `draft` (or `failed`).
 c. Show the draft: title, then `preview`. Ask: "Publish this as a new page linked to the original and credit the author?"
 d. Only after a clear yes, call `publish-refresh` with the `draftId`. Share the new page link and say the author was credited.
    Never publish without explicit approval.

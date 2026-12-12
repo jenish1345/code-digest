@@ -111,7 +111,7 @@ function RefreshPanel({ ui }) {
         />
         <ButtonGroup label="Refresh actions">
           <Button appearance="primary" isDisabled={st.busy} onClick={ui.draft}>
-            {st.busy ? 'Drafting…' : 'Draft only what changed'}
+            {st.busy ? 'Drafting… (about 15-30 s)' : 'Draft only what changed'}
           </Button>
           <Button appearance="subtle" onClick={ui.close}>Cancel</Button>
         </ButtonGroup>
@@ -180,13 +180,28 @@ function MatchesView() {
     setWhatChanged: (v) => setRefresh((r) => ({ ...r, whatChanged: v })),
     draft: async () => {
       setRefresh((r) => ({ ...r, busy: true }));
-      const res = await invoke('draftRefresh', { matchId: refresh.matchId, whatChanged: refresh.whatChanged }).catch((e) => ({ ok: false, message: e.message }));
-      if (!res.ok) {
-        setFlash(res);
+      const req = await invoke('draftRefresh', { matchId: refresh.matchId, whatChanged: refresh.whatChanged }).catch((e) => ({ ok: false, message: e.message }));
+      if (!req.ok) {
+        setFlash(req);
         setRefresh((r) => ({ ...r, busy: false }));
         return;
       }
-      setRefresh((r) => ({ ...r, busy: false, draft: res }));
+      // Drafting runs in the background (it can take longer than a UI call may); poll until ready.
+      for (let i = 0; i < 45; i++) {
+        await new Promise((res) => setTimeout(res, 2000));
+        const st = await invoke('refreshStatus', { draftId: req.draftId }).catch(() => null);
+        if (st?.ok && st.status === 'draft') {
+          setRefresh((r) => ({ ...r, busy: false, draft: st }));
+          return;
+        }
+        if (st?.ok && st.status === 'failed') {
+          setFlash({ ok: false, message: `Drafting failed: ${st.error}` });
+          setRefresh((r) => ({ ...r, busy: false }));
+          return;
+        }
+      }
+      setFlash({ ok: false, message: 'Drafting is taking unusually long. Try again in a minute.' });
+      setRefresh((r) => ({ ...r, busy: false }));
     },
     publish: async () => {
       setRefresh((r) => ({ ...r, busy: true }));
