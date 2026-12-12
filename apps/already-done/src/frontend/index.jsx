@@ -13,6 +13,8 @@ import ForgeReconciler, {
   Stack,
   Strong,
   Text,
+  Textfield,
+  Heading,
   useProductContext,
   xcss,
 } from '@forge/react';
@@ -34,7 +36,7 @@ const cardBase = {
 const card = xcss({ ...cardBase, borderColor: 'color.border' });
 const sameGoalCard = xcss({ ...cardBase, borderColor: 'color.border.success' });
 
-function MatchCard({ m, onAction, busy }) {
+function MatchCard({ m, onAction, busy, refreshUi }) {
   const v = VERDICT[m.verdict] ?? VERDICT.related;
   const reused = m.done.includes('reuse');
   const asked = m.done.includes('ask_author');
@@ -84,8 +86,51 @@ function MatchCard({ m, onAction, busy }) {
             Not the same
           </Button>
         </ButtonGroup>
+        {m.stale && m.type === 'page' && !m.done.includes('refresh') && (
+          <Button appearance="warning" spacing="compact" isDisabled={busy} onClick={() => refreshUi.open(m)}>
+            Refresh, don't redo
+          </Button>
+        )}
+        {m.done.includes('refresh') && <Lozenge appearance="success">Refreshed</Lozenge>}
+        {refreshUi.state?.matchId === m.matchId && <RefreshPanel ui={refreshUi} />}
       </Stack>
     </Box>
+  );
+}
+
+function RefreshPanel({ ui }) {
+  const st = ui.state;
+  if (!st.draft) {
+    return (
+      <Stack space="space.100">
+        <Text size="small">What has changed since this was written? (optional)</Text>
+        <Textfield
+          name="whatChanged"
+          placeholder="e.g. new vendor is EU-based, finance now uses Coupa"
+          onChange={(e) => ui.setWhatChanged(e.target.value)}
+        />
+        <ButtonGroup label="Refresh actions">
+          <Button appearance="primary" isDisabled={st.busy} onClick={ui.draft}>
+            {st.busy ? 'Drafting…' : 'Draft only what changed'}
+          </Button>
+          <Button appearance="subtle" onClick={ui.close}>Cancel</Button>
+        </ButtonGroup>
+      </Stack>
+    );
+  }
+  return (
+    <Stack space="space.100">
+      <Text weight="bold">Draft: {st.draft.title}</Text>
+      {st.draft.preview.split('\n').map((line, i) => (
+        <Text key={i} size="small">{line || ' '}</Text>
+      ))}
+      <ButtonGroup label="Publish refresh">
+        <Button appearance="primary" isDisabled={st.busy} onClick={ui.publish}>
+          {st.busy ? 'Publishing…' : 'Publish as new page + credit author'}
+        </Button>
+        <Button appearance="subtle" isDisabled={st.busy} onClick={ui.close}>Discard</Button>
+      </ButtonGroup>
+    </Stack>
   );
 }
 
@@ -126,6 +171,31 @@ function MatchesView() {
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(null);
   const [showDiag, setShowDiag] = useState(false);
+  const [refresh, setRefresh] = useState(null);
+
+  const refreshUi = {
+    state: refresh,
+    open: (m) => setRefresh({ matchId: m.matchId, whatChanged: '', draft: null, busy: false }),
+    close: () => setRefresh(null),
+    setWhatChanged: (v) => setRefresh((r) => ({ ...r, whatChanged: v })),
+    draft: async () => {
+      setRefresh((r) => ({ ...r, busy: true }));
+      const res = await invoke('draftRefresh', { matchId: refresh.matchId, whatChanged: refresh.whatChanged }).catch((e) => ({ ok: false, message: e.message }));
+      if (!res.ok) {
+        setFlash(res);
+        setRefresh((r) => ({ ...r, busy: false }));
+        return;
+      }
+      setRefresh((r) => ({ ...r, busy: false, draft: res }));
+    },
+    publish: async () => {
+      setRefresh((r) => ({ ...r, busy: true }));
+      const res = await invoke('publishRefresh', { draftId: refresh.draft.draftId }).catch((e) => ({ ok: false, message: e.message }));
+      setFlash(res);
+      setRefresh(null);
+      if (res.ok) await load(false);
+    },
+  };
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
@@ -170,6 +240,7 @@ function MatchesView() {
       {flash && (
         <SectionMessage appearance={flash.ok ? 'success' : 'error'}>
           <Text>{flash.message}</Text>
+          {flash.url && <Link href={flash.url} openNewTab>Open the refresh page</Link>}
         </SectionMessage>
       )}
       {!view?.error && view?.matches?.length === 0 && (
@@ -178,7 +249,7 @@ function MatchesView() {
         </SectionMessage>
       )}
       {view?.matches?.map((m) => (
-        <MatchCard key={m.matchId} m={m} onAction={onAction} busy={busy} />
+        <MatchCard key={m.matchId} m={m} onAction={onAction} busy={busy} refreshUi={refreshUi} />
       ))}
       {view?.notes?.length > 0 && (
         <SectionMessage appearance="warning" title="Results may be incomplete">
@@ -203,16 +274,80 @@ function MatchesView() {
   );
 }
 
+const tile = xcss({
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.200',
+  backgroundColor: 'elevation.surface.raised',
+  minWidth: '150px',
+});
+
+function Stat({ label, value, hint }) {
+  return (
+    <Box xcss={tile}>
+      <Stack space="space.050">
+        <Text size="small" color="color.text.subtle">{label}</Text>
+        <Heading size="large">{String(value)}</Heading>
+        {hint && <Text size="small" color="color.text.subtlest">{hint}</Text>}
+      </Stack>
+    </Box>
+  );
+}
+
+const ACTION_LABEL = { reuse: 'Reused', refresh: 'Refreshed', ask_author: 'Asked author', not_same: 'Marked not the same' };
+
+function Dashboard() {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    invoke('getDashboard').then(setD).catch((e) => setD({ ok: false, message: e.message }));
+  }, []);
+  if (!d) return <Spinner size="medium" label="Loading savings" />;
+  if (!d.ok) return <SectionMessage appearance="error"><Text>{d.message}</Text></SectionMessage>;
+  return (
+    <Stack space="space.300">
+      <Stack space="space.050">
+        <Heading size="large">Work not redone</Heading>
+        <Text color="color.text.subtle">
+          Every time someone reuses or refreshes existing work instead of starting over. Hours use {d.hoursPerReuse} h per full reuse
+          (half for "partly done", a quarter for "related").
+        </Text>
+      </Stack>
+      <Inline space="space.200" shouldWrap>
+        <Stat label="Hours saved" value={d.hoursSaved} hint="estimated" />
+        <Stat label="Reuses" value={d.reuses} />
+        <Stat label="Refreshes" value={d.refreshes} hint="stale work updated, not redone" />
+        <Stat label="Authors asked" value={d.asks} />
+        <Stat label="Items checked" value={d.itemsChecked} hint={`${d.matchesShown} matches shown`} />
+      </Inline>
+      <Stack space="space.100">
+        <Heading size="medium">Most-reused people</Heading>
+        {d.topAuthors.length === 0 && <Text>No reuses yet. Open "Already done?" on an issue or page and press Reuse.</Text>}
+        {d.topAuthors.map((a, i) => (
+          <Text key={a.name}>
+            {i + 1}. <Strong>{a.name}</Strong>{a.team ? ` (${a.team})` : ''}: {a.reuses} reuse{a.reuses === 1 ? '' : 's'}, {a.hours} h saved for others
+          </Text>
+        ))}
+      </Stack>
+      <Stack space="space.100">
+        <Heading size="medium">Recent activity</Heading>
+        {d.recent.length === 0 && <Text>Nothing yet.</Text>}
+        {d.recent.map((x, i) => (
+          <Text key={i} size="small">
+            {x.at} · {ACTION_LABEL[x.action] ?? x.action}: {x.url ? <Link href={x.url} openNewTab>{x.title}</Link> : x.title}
+            {x.author ? ` by ${x.author}` : ''} for "{x.sourceTitle}"{x.hours ? ` · ${x.hours} h` : ''}
+          </Text>
+        ))}
+      </Stack>
+    </Stack>
+  );
+}
+
 function App() {
   const context = useProductContext();
   if (!context) return <Spinner size="small" label="Loading" />;
-  if (context.moduleKey === 'already-done-dashboard') {
-    return (
-      <SectionMessage appearance="information" title="Savings dashboard">
-        <Text>Reuses, hours saved and most-reused authors arrive on Day 3.</Text>
-      </SectionMessage>
-    );
-  }
+  if (context.moduleKey === 'already-done-dashboard') return <Dashboard />;
   return <MatchesView />;
 }
 

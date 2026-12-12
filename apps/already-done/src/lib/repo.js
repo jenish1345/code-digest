@@ -154,6 +154,69 @@ export function createRepo(db) {
       return map;
     },
 
+    // ---------- Refresh, don't redo ----------
+    async createRefresh({ matchId, draft, createdBy }) {
+      const res = await db.exec(
+        "INSERT INTO refreshes (match_id, draft_md, status, created_by) VALUES (?, ?, 'draft', ?)",
+        matchId,
+        JSON.stringify(draft),
+        createdBy,
+      );
+      return Number(res.insertId);
+    },
+
+    async getRefresh(id) {
+      const r = (await db.rows('SELECT * FROM refreshes WHERE id = ?', id))[0];
+      return r ? { id: Number(r.id), matchId: Number(r.match_id), draft: parse(r.draft_md), status: r.status, newPageId: r.new_page_id, createdBy: r.created_by } : null;
+    },
+
+    async markRefreshPublished(id, newPageId, authorNotified) {
+      await db.exec("UPDATE refreshes SET status = 'published', new_page_id = ?, author_notified = ? WHERE id = ?", String(newPageId), authorNotified ? 1 : 0, id);
+    },
+
+    // ---------- Savings dashboard ----------
+    async dashboard() {
+      const num = (v) => Number(v ?? 0);
+      const [totals] = await db.rows(
+        `SELECT
+           SUM(CASE WHEN action = 'reuse' THEN 1 ELSE 0 END) AS reuses,
+           SUM(CASE WHEN action = 'ask_author' THEN 1 ELSE 0 END) AS asks,
+           SUM(CASE WHEN action = 'not_same' THEN 1 ELSE 0 END) AS rejected,
+           SUM(CASE WHEN action = 'refresh' THEN 1 ELSE 0 END) AS refreshes,
+           COALESCE(SUM(hours_saved), 0) AS hours
+         FROM feedback`,
+      );
+      const [runs] = await db.rows(
+        `SELECT COUNT(*) AS checks, COUNT(DISTINCT CONCAT(source_type, ':', source_id)) AS items FROM match_runs`,
+      );
+      const [shown] = await db.rows('SELECT COUNT(*) AS matches FROM matches');
+      const authors = await db.rows(
+        `SELECT m.author_name AS name, m.author_account_id AS accountId, MAX(m.team_name) AS team,
+                COUNT(*) AS reuses, COALESCE(SUM(f.hours_saved), 0) AS hours
+         FROM feedback f JOIN matches m ON m.id = f.match_id
+         WHERE f.action IN ('reuse', 'refresh') AND m.author_name IS NOT NULL
+         GROUP BY m.author_name, m.author_account_id ORDER BY reuses DESC, hours DESC LIMIT 5`,
+      );
+      const recent = await db.rows(
+        `SELECT f.action, f.hours_saved AS hours, f.created_at AS at, m.title, m.target_url AS url, m.author_name AS author,
+                r.source_title AS sourceTitle
+         FROM feedback f JOIN matches m ON m.id = f.match_id JOIN match_runs r ON r.id = m.run_id
+         ORDER BY f.id DESC LIMIT 10`,
+      );
+      return {
+        reuses: num(totals?.reuses),
+        asks: num(totals?.asks),
+        rejected: num(totals?.rejected),
+        refreshes: num(totals?.refreshes),
+        hoursSaved: Math.round(num(totals?.hours) * 10) / 10,
+        checks: num(runs?.checks),
+        itemsChecked: num(runs?.items),
+        matchesShown: num(shown?.matches),
+        topAuthors: authors.map((a) => ({ name: a.name, team: a.team, reuses: num(a.reuses), hours: Math.round(num(a.hours) * 10) / 10 })),
+        recent: recent.map((x) => ({ ...x, hours: num(x.hours), at: String(x.at).slice(0, 16) })),
+      };
+    },
+
     async addFeedback({ matchId, accountId, action, hoursSaved = 0 }) {
       await db.exec(
         'INSERT INTO feedback (match_id, account_id, action, hours_saved) VALUES (?, ?, ?, ?)',

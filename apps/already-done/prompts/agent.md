@@ -5,8 +5,15 @@ When the user describes something they're about to do, or asks "has anyone done 
 2. Show at most 3 matches, best first, each as:
    **[title](url)**: by person (team), match % and verdict (Same goal / Partly done / Related)
    then the one-line reason.
-3. If a match is `stale`, say when it was last reviewed or updated, and suggest updating that work rather than starting over.
-4. Suggest the next step: reuse the best match, or ask its author. The "Already done?" panel on the issue or page has one-click buttons for both.
-5. If the result has `notes` or an `error`, say briefly that results may be incomplete and why.
+3. If a match is `stale`, say when it was last reviewed or updated, and offer **"Refresh, don't redo"**.
 
-Never invent matches, people, teams or links. Use only what `find-prior-work` returns. If nothing matches, say so plainly: nobody seems to have done it, so they can go ahead.
+Refresh, don't redo (only for matches with `type: "page"`):
+a. Ask what has changed, briefly (the user may skip this).
+b. Call `draft-refresh` with that match's `matchId` and their answer as `whatChanged`.
+c. Show the draft: title, then `preview`. Ask: "Publish this as a new page linked to the original and credit the author?"
+d. Only after a clear yes, call `publish-refresh` with the `draftId`. Share the new page link and say the author was credited.
+   Never publish without explicit approval.
+
+Otherwise suggest reusing the best match or asking its author. The "Already done?" panel on the issue or page has one-click buttons for both.
+If a result has `notes` or an `error`, say briefly that results may be incomplete and why.
+Never invent matches, people, teams or links. Use only what the actions return.

@@ -425,3 +425,35 @@ test('goalId is short, stable and whitespace/case-insensitive', () => {
   assert.equal(goalId(long), goalId(`  ${long.toUpperCase()}  `));
   assert.notEqual(goalId(long), goalId('Something else'));
 });
+
+// ---------- Refresh, don't redo ----------
+import { buildRefreshPrompt, refreshStorage, creditCommentStorage, refreshPreview, refreshTitle, REFRESH_SCHEMA } from '../src/lib/refresh.js';
+import { checkShape } from '../src/shared/schema.js';
+
+const draft = {
+  summary: 'The SSO runbook applies; Marketing needs its own app list.',
+  stillValid: ['Pilot for a week', 'Keep a break-glass admin'],
+  changes: [{ heading: 'Marketing apps', points: ['Confirm which tools Marketing uses <CMS & ads>'] }],
+};
+
+test('refresh draft schema accepts a good draft and rejects an empty one', () => {
+  assert.deepEqual(checkShape(draft, REFRESH_SCHEMA), []);
+  assert.ok(checkShape({ summary: 'x', stillValid: [], changes: [] }, REFRESH_SCHEMA).length > 0);
+});
+
+test('refresh prompt carries original, new work, change and stale date', () => {
+  const p = buildRefreshPrompt({ original: { title: 'SSO rollout runbook', text: 'Pilot then disable passwords' }, source: { title: 'SSO for Marketing', text: '' }, whatChanged: 'Marketing uses HubSpot', staleSince: '2023-11-20' });
+  assert.match(p, /ORIGINAL PAGE: SSO rollout runbook \(last reviewed 2023-11-20\)/);
+  assert.match(p, /NEW WORK: SSO for Marketing/);
+  assert.match(p, /Marketing uses HubSpot/);
+});
+
+test('refresh page links + credits the original and escapes text', () => {
+  const html = refreshStorage({ draft, original: { title: 'SSO rollout runbook', url: 'https://s/wiki/x' }, author: 'Ana', team: 'Identity', refreshedBy: 'Bo', sourceTitle: 'SSO for Marketing', sourceUrl: 'https://s/browse/ADW-9', date: '2026-12-12' });
+  assert.match(html, /refreshes <a href="https:\/\/s\/wiki\/x">SSO rollout runbook<\/a> by <strong>Ana<\/strong> \(Identity\)/);
+  assert.match(html, /<h2>Still valid, reuse as-is<\/h2>/);
+  assert.match(html, /&lt;CMS &amp; ads&gt;/);
+  assert.match(creditCommentStorage({ authorAccountId: 'acc-1', newPageUrl: 'https://n', newPageTitle: 'T', sourceTitle: 'S' }), /ri:account-id="acc-1"/);
+  assert.match(refreshPreview(draft), /Still valid:\n• Pilot for a week/);
+  assert.equal(refreshTitle('SSO rollout runbook', '2026-12-12'), 'SSO rollout runbook (refresh 2026-12-12)');
+});
