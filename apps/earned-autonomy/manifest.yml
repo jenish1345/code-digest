@@ -40,7 +40,7 @@ modules:
       name: Get trust score
       function: getTrustScore
       actionVerb: GET
-      description: Returns the agent's trust score, autonomy level (L0-L3), record and allowed operations for a Jira issue's task type.
+      description: Returns the issue's summary and full description (including code and acceptance criteria) plus the agent's trust score, autonomy level (L0-L3), record and allowed operations for its task type. Call this first.
       inputs:
         issueKey:
           title: Issue key

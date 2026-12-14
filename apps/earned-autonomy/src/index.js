@@ -333,7 +333,12 @@ export const getTrustScore = safe(async (payload) => {
   const key = keyOf(payload);
   if (!key) return { error: 'Give an issueKey, e.g. EA-1.' };
   const issue = await loadIssue(key);
-  return { issueKey: issue.key, ...(await trustFor(issue)) };
+  return {
+    issueKey: issue.key,
+    issue: { summary: issue.summary, description: issue.text.slice(0, 6000), labels: issue.labels },
+    instruction: 'Write the plan and patch ONLY for the code and acceptance criteria in issue.description. Keep function names exactly as they appear there.',
+    ...(await trustFor(issue)),
+  };
 });
 
 export const draftChange = safe(async (payload, context) => {
