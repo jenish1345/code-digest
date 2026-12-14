@@ -15,6 +15,12 @@ Design and platform constraints: [`docs/PROPOSAL.md`](docs/PROPOSAL.md) · Priva
 - **Rovo chat** (sites with Rovo): pick the **Already Done** agent → "Has anyone done this before?"
 - A brand-new site has no Atlassian Teams, so cards say "by <person>" without a team until you create one.
 
+## Submission material
+- Devpost text, test steps and 3-minute video scripts: [`docs/devpost/`](docs/devpost/)
+  ([Already Done](docs/devpost/already-done.md) · [PII Shield](docs/devpost/pii-shield.md) · [Earned Autonomy](docs/devpost/earned-autonomy.md))
+- Final checklist: [`docs/devpost/CHECKLIST.md`](docs/devpost/CHECKLIST.md)
+- Deploy everything from your own Terminal: `bash deploy.sh` (add `--fresh` to also install on the fresh test site)
+
 ## Layout
 
 ```

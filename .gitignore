@@ -2,3 +2,5 @@ node_modules/
 apps/*/src/shared/
 .env
 *.log
+.tools/
+deploy.log

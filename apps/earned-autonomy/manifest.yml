@@ -110,6 +110,19 @@ modules:
       title: Agent autonomy
       icon: resource:assets;icon.svg
 
+  jira:issueContext:
+    - key: autonomy-context
+      resource: ui
+      resolver:
+        function: resolver
+      render: native
+      title: Agent autonomy
+      label: Agent autonomy
+      status:
+        type: lozenge
+        value:
+          label: Trust-gated
+          type: new
   jira:projectPage:
     - key: audit-page
       resource: ui
