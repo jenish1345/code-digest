@@ -17,15 +17,28 @@ FRESH_MODE=0; [ "${1:-}" = "--fresh" ] && FRESH_MODE=1
 step() { printf '\n== %s\n' "$1"; }
 die() { printf '\nSTOPPED: %s\n' "$1"; exit 1; }
 
-step "Node.js"
-command -v node >/dev/null || die "Node.js is missing. Install Node 22 (nvm install 22), then re-run."
+step "Node.js (Forge CLI needs 22 or newer)"
+major() { node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/'; }
+if [ "$(major || echo 0)" -lt 22 ] 2>/dev/null || ! command -v node >/dev/null; then
+  export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+  if [ -s "$NVM_DIR/nvm.sh" ]; then
+    . "$NVM_DIR/nvm.sh"
+    nvm install 22 >/dev/null && nvm use 22 >/dev/null || die "nvm could not install Node 22"
+  elif command -v brew >/dev/null; then
+    brew install node@22 && export PATH="$(brew --prefix node@22)/bin:$PATH"
+  else
+    die "Node $(node -v 2>/dev/null) is too old. Install Node 22 from https://nodejs.org, then re-run."
+  fi
+fi
 node -v
 
-step "Forge CLI (installed locally in .tools, no sudo needed)"
-if [ ! -x "$ROOT/.tools/node_modules/.bin/forge" ]; then
-  npm install --prefix "$ROOT/.tools" @forge/cli@latest --no-audit --no-fund --loglevel=error || die "Could not install the Forge CLI."
+step "Forge CLI (installed in ~/.codegeist-forge, no sudo needed)"
+TOOLS="$HOME/.codegeist-forge"
+mkdir -p "$TOOLS"
+if [ ! -x "$TOOLS/node_modules/.bin/forge" ]; then
+  npm install --prefix "$TOOLS" @forge/cli@latest --no-audit --no-fund --loglevel=error || die "Could not install the Forge CLI."
 fi
-FORGE="$ROOT/.tools/node_modules/.bin/forge"
+FORGE="$TOOLS/node_modules/.bin/forge"
 "$FORGE" --version
 "$FORGE" settings set usage-analytics false >/dev/null 2>&1 || true
 
