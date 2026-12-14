@@ -1,6 +1,6 @@
 # App 3 — PII Shield (Category: Specialized Industries; bonus: Best MCP App)
 app:
-  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
+  id: ari:cloud:ecosystem::app/21e4fb46-0050-415a-b084-d338d859403b
   runtime:
     name: nodejs22.x
   # Confluence is optional: only used to export the audit log.

@@ -3,7 +3,7 @@
 # Forge app ("Workspace scopes can not be used with site scopes"), so this app drafts a
 # patch + PR description instead of creating the PR. See docs/PROPOSAL.md §2.
 app:
-  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
+  id: ari:cloud:ecosystem::app/568e8f49-8a07-448f-84bc-a665faea7ad1
   runtime:
     name: nodejs22.x
 
