@@ -84,11 +84,19 @@ await runSeed('PII Shield', async (c) => {
   let count = 0;
   for (const d of DESKS) {
     console.log(`${d.key}:`);
-    await c.ensureJiraProject({ key: d.key, name: d.name, type: 'service_desk', templates: JSM_TEMPLATES });
-    const desk = await c.serviceDeskFor(d.key);
-    console.log(`  using request type "${desk.requestTypeName}"`);
+    const project = await c.ensureJiraProject({ key: d.key, name: d.name, type: 'service_desk', templates: JSM_TEMPLATES });
+    let desk = null;
+    try {
+      desk = await c.serviceDeskFor(d.key);
+    } catch {
+      // Some new sites create the project but never finish setting up its service space.
+      // PII Shield only needs a service-type project, so fall back to plain Jira issues.
+      console.log('  service space not ready; creating the tickets as plain Jira issues');
+    }
+    if (desk) console.log(`  using request type "${desk.requestTypeName}"`);
     for (const r of d.requests) {
-      await c.ensureRequest(d.key, desk, r);
+      if (desk) await c.ensureRequest(d.key, desk, r);
+      else await c.ensureIssue(project, { summary: r.summary, description: r.description });
       count++;
     }
   }
