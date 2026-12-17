@@ -145,7 +145,6 @@ modules:
       handler: index.resolver
     - key: onRequestChanged
       handler: index.onRequestChanged
-      timeoutSeconds: 180
     - key: maskText
       handler: index.maskTextAction
     - key: unmaskText

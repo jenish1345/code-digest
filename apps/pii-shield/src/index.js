@@ -132,7 +132,7 @@ async function displayName(accountId) {
  * @param write  true → rewrite the ticket (trigger, Scan now, bulk). false → only return a
  *               tokenized view (AI tools): the ticket itself is left untouched.
  */
-async function processIssue(idOrKey, { source, write, onlyServiceDesk = false }) {
+async function processIssue(idOrKey, { source, write, onlyServiceDesk = false, aiPass = undefined }) {
   const cfg = await settings();
   const issue = await loadIssue(idOrKey);
   const project = issue.fields.project;
@@ -142,7 +142,7 @@ async function processIssue(idOrKey, { source, write, onlyServiceDesk = false })
   const preset = presetFor(cfg, project);
   const v = await vault();
   const tokenFor = (type, value) => v.tokenFor(issue.id, type, value);
-  const ai = cfg.aiPass ? llm : null;
+  const ai = (aiPass ?? cfg.aiPass) ? llm : null;
 
   const summary = await maskText({ text: issue.fields.summary, preset, tokenFor, llm: ai });
   const desc =
@@ -238,8 +238,12 @@ export async function onRequestChanged(event) {
   const id = event?.issue?.id ?? event?.issue?.key;
   if (!id) return;
   try {
-    const r = await processIssue(id, { source: 'event', write: true, onlyServiceDesk: true });
-    if (!r.skipped) console.log(`[pii-shield] ${r.issueKey}: ${JSON.stringify(r.counts)} masked=${r.written} llm=${r.llmUsed}`);
+    // Triggers have a fixed 25 s limit: do the fast regex pass now (structured identifiers gone within
+    // seconds), then queue the slower AI pass for names/addresses to the worker (180 s limit).
+    const r = await processIssue(id, { source: 'event', write: true, onlyServiceDesk: true, aiPass: false });
+    if (r.skipped) return;
+    console.log(`[pii-shield] ${r.issueKey}: ${JSON.stringify(r.counts)} masked=${r.written} (regex pass)`);
+    if ((await settings()).aiPass) await scanQueue.push({ body: { issueId: String(event.issue.id ?? id), source: 'event' } });
   } catch (e) {
     console.error('[pii-shield] masking failed', e.message);
   }
@@ -248,7 +252,8 @@ export async function onRequestChanged(event) {
 export async function scanWorker(event) {
   const id = event?.body?.issueId ?? event?.payload?.body?.issueId;
   try {
-    const r = await processIssue(id, { source: 'bulk', write: true });
+    const source = (event?.body?.source ?? event?.payload?.body?.source) === 'event' ? 'event' : 'bulk';
+    const r = await processIssue(id, { source, write: true });
     console.log(`[pii-shield] bulk ${r.issueKey}: ${JSON.stringify(r.counts)} masked=${r.written}`);
   } catch (e) {
     console.error('[pii-shield] bulk scan failed', id, e.message);
