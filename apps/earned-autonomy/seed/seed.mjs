@@ -113,6 +113,6 @@ await runSeed('Earned Autonomy', async (c) => {
   }
   return [
     `Project ${PROJECT.key}: ${ISSUES.length} open issues (one per task type), 1 past migration, ${INCIDENTS.length} linked incident.`,
-    'Next: open any EA issue → Agent autonomy panel → "Load demo history" (admin only).',
+    'Next: open any EA issue → Agent autonomy panel → "Load demo history".',
   ].join('\n');
 });

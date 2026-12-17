@@ -35,4 +35,18 @@ export const migrations = [
     ddl: "ALTER TABLE scans MODIFY COLUMN trigger_source ENUM('event','mcp','action','panel','bulk','rovo') NOT NULL",
   },
   { name: 'v004_scans_changed', ddl: 'ALTER TABLE scans ADD COLUMN changed BOOLEAN NOT NULL DEFAULT FALSE' },
+  {
+    // Atomic token numbering: the primary key stops two values getting the same token, the unique
+    // rev key stops one value getting two tokens. rev is an HMAC (never the value itself).
+    name: 'v005_token_alloc',
+    ddl: `CREATE TABLE IF NOT EXISTS token_alloc (
+      scope VARCHAR(64) NOT NULL,
+      type VARCHAR(32) NOT NULL,
+      n INT NOT NULL,
+      rev CHAR(40) NOT NULL,
+      at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      PRIMARY KEY (scope, type, n),
+      UNIQUE KEY uq_token_rev (scope, rev)
+    )`,
+  },
 ];

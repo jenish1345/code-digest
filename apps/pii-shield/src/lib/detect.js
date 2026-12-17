@@ -1,5 +1,5 @@
 // PII detection: deterministic regex + checksum detectors run FIRST, so structured
-// identifiers (cards, IBANs, SSNs, MRNs, phones, emails, dates of birth) never reach any LLM.
+// identifiers in the formats below (cards, IBANs, SSNs, MRNs, phones, emails, dates of birth) never reach any LLM.
 // Only free-text residue (names, street addresses the regexes miss) goes to Forge LLM, and by
 // then the structured values are already tokens.
 //
@@ -57,15 +57,18 @@ const DETECTORS = [
   },
   { type: 'IBAN', re: /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g, check: ibanValid },
   { type: 'SSN', re: /\b\d{3}-\d{2}-\d{4}\b/g },
+  { type: 'SSN', re: /\b(?:SSN|social security(?: number| no\.?)?)[\s:#]*(\d{3}[ -]?\d{2}[ -]?\d{4})\b/gi, group: 1 },
   { type: 'MRN', re: /\b(?:MRN|medical record (?:number|no\.?)|patient ID)[\s:#-]*(?:MRN[\s-]*)?([A-Z]{0,3}-?\d{6,10})\b/gi, group: 1, presets: ['healthcare'] },
   {
     type: 'DOB',
-    re: /\b(?:DOB|D\.O\.B\.?|date of birth|born(?: on)?)[\s:,-]*(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2})\b/gi,
+    re: /\b(?:DOB|D\.O\.B\.?|date of birth|birth ?date|birthday|born(?: on)?)[\s:,-]*(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s+\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b/gi,
     group: 1,
   },
   { type: 'INSURANCE_ID', re: /\b(?:insurance (?:member )?ID|member ID|policy (?:no\.?|number))[\s:#]*([A-Z0-9][A-Z0-9-]{5,19})\b/gi, group: 1, presets: ['healthcare'] },
   { type: 'ACCOUNT', re: /\b(?:account (?:number|no\.?)|acct\.?)[\s:#]*(\d{6,12})\b/gi, group: 1, presets: ['finance'] },
   { type: 'SORT_CODE', re: /\bsort code[\s:]*(\d{2}-\d{2}-\d{2})\b/gi, group: 1, presets: ['finance'] },
+  // International numbers: +CC then 6-12 more digits in groups (e.g. +44 20 7946 0958, +91 98765 43210).
+  { type: 'PHONE', re: /\+\d{1,3}(?:[\s.-]?\(?\d{1,5}\)?){2,5}(?=\b)/g, check: (m) => m.replace(/\D/g, '').length >= 9 },
   {
     type: 'PHONE',
     re: /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\b\d{3}[\s.-]\d{4}\b|\b0\d{4}[\s.-]?\d{6}\b|\b\d{4}[\s.-]\d{6}\b|\b\d{3}[\s.-]\d{3}[\s.-]\d{4}\b|\b\d{4}[\s.-]\d{3}[\s.-]\d{3}\b)/g,
@@ -143,7 +146,10 @@ export function spansFromSubstrings(text, findings) {
     let idx;
     while ((idx = text.indexOf(needle, from)) >= 0) {
       const end = idx + needle.length;
-      if (!taken.some(([a, b]) => idx < b && end > a)) {
+      // Whole words only: a finding "Ann" must not replace part of "announcement".
+      const wordChar = /[A-Za-z0-9]/;
+      const bounded = !wordChar.test(text[idx - 1] ?? '') && !wordChar.test(text[end] ?? '');
+      if (bounded && !taken.some(([a, b]) => idx < b && end > a)) {
         taken.push([idx, end]);
         spans.push({ start: idx, end, type: f.type, value: needle });
       }

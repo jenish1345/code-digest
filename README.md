@@ -97,4 +97,4 @@ forge logs -e development --since 15m    # from apps/already-done
 - `introspection:` error only → fine for now; send me the message
 - Panel missing → check that the issue is in a project on the demo site and that you installed for Jira
 
-Apps 2 and 3 deploy the same way (register → deploy → install). Their panels show *Forge SQL schema ready.* for now.
+Apps 2 and 3 deploy the same way (register → deploy → install). `bash deploy.sh` does all three in one go.

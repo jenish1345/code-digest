@@ -42,8 +42,13 @@ user (`api.asUser().requestTeamworkGraph`), so nobody sees people or work they c
 HTTP 200 + `errors` as failure, retries "temporarily unavailable" errors with backoff, retries suspiciously empty
 results once, and keeps optional lookups out of the user's way (they show under Diagnostics).
 
+**How the graph changes the result:** the graph also looks up *your* teams and compares them with the author's. A match
+done by a team you're not in is flagged **Done by another team**: that's the cross-team duplication nobody can see
+from search alone, and the case where **Ask author** saves the most time. Without the graph, a card is just a
+search hit; with it, you know who to ask, which team owns it, and whether code already shipped (linked PRs).
+
 **Privacy and permissions:** the panel searches as the user. Trigger-made results are re-checked for the viewing
-user's access, and Confluence pages found by the app are shown only after a per-user permission check. Runs on Atlassian.
+user's access, and Confluence pages found by the app are shown only after a per-user permission check. All data stays in Atlassian-hosted Forge storage (no external services).
 
 ## Challenges
 - Confluence search as the user from a Jira context returned nothing on our site; we added an app-search fallback
@@ -62,18 +67,21 @@ Google Drive and Figma work.
 
 ## Test steps for judges (about 5 minutes)
 1. Install with the link in `docs/INSTALL-LINKS.md` on your site (Jira **and** Confluence).
-2. Seed demo data from a terminal: `cp .env.example .env` (fill in SITE, email, API token) then `npm run seed:already-done`.
+2. Seed demo data from a terminal: `cp .env.example .env`, fill it in, then `npm run seed:already-done`.
+   Get the seed scripts first: `git clone https://github.com/jenish1345/code-digest && cd code-digest` (needs Node 20+; no `npm install`).
+   In `.env` set SITE to your site URL, your Atlassian email, and a classic API token ("Create API token", not "with scopes").
    This creates space ADKB (8 pages of past work) and project ADW (6 finished issues).
 3. In **ADW** create an issue: *Onboard a new analytics vendor*, description *"Need security review, data processing agreement, finance setup and SSO access."*
-4. Open the issue → **Apps → Already done?** (or the panel). Expect **Same goal ~90%: Vendor onboarding checklist**, marked **Stale**.
-5. Click **Reuse** → a "reuses" link appears on the issue. Try **Ask author** and **Not the same**.
+4. Open the issue → **Apps → Already done?** (or the panel). Expect a **Same goal** match (~90%) for the **Vendor onboarding checklist** page, marked **Stale**. A related finished ADW issue may also appear.
+5. Click **Reuse** → a "Reuses: …" link appears on the issue (or a "relates to" link for an issue match). Try **Ask author** and **Not the same**.
 6. In ADKB create a page *Plan: single sign-on for the Marketing team* ("move Marketing to SSO with SAML, pilot, then switch off passwords").
    Open **Already done?** in the byline → *SSO rollout runbook* (stale). Click **Refresh, don't redo**, add "Marketing uses HubSpot",
-   **Draft only what changed** (15-30 s) → **Publish** → a child page appears under the runbook and the author is credited.
+   **Draft only what changed** (15-30 s) → **Publish as new page + credit author** → a child page appears under the runbook and the author is credited.
 7. Jira → Apps → **Already Done — savings** shows hours saved and recent activity.
 8. With Rovo: open Rovo chat → **Already Done** agent → "Has anyone done this before?"
 
-Teams appear on cards once your site has Atlassian Teams with members.
+Because you seeded the demo data yourself, cards say "by you"; on a real site they name the original author.
+Teams appear on cards once your site has Atlassian Teams with members. Step 8 needs a site with Rovo.
 
 ## 3-minute video script
 | Time | Show | Say |

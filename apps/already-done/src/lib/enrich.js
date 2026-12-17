@@ -36,6 +36,23 @@ export const Q_ISSUE_PRS = `query alreadydone_issuePrs($id: ID!) {
  * Every graph failure becomes a note; REST data already on the match stays as the fallback.
  * `lookupName(accountId)` resolves names the graph didn't return (REST user lookup).
  */
+/** The viewer's own team ids (Teamwork Graph), to tell "your team did this" from "another team did this". */
+export async function viewerTeamIds({ graph, accountId }) {
+  if (!graph || !accountId) return null;
+  try {
+    const { data } = await graph.query(Q_USER_TEAMS, { userId: userAri(accountId) }, 'alreadydone_userTeams');
+    return nodes(data.atlassianUserInTeams).map((t) => t.id).filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
+/** 'other' = done by a team you're not in (the waste this app exists to stop), 'yours', or null if unknown. */
+export function teamRelation(authorTeamIds, viewerTeams) {
+  if (!viewerTeams?.length || !authorTeamIds?.length) return null;
+  return authorTeamIds.some((id) => viewerTeams.includes(id)) ? 'yours' : 'other';
+}
+
 export async function enrichMatches({ graph, cloudId, matches, lookupName }) {
   const notes = [];
   const teamCache = new Map();
@@ -102,6 +119,7 @@ export async function enrichMatches({ graph, cloudId, matches, lookupName }) {
         if (teams.length) {
           teamName = teams[0].displayName ?? null;
           teamUrl = teams[0].profileUrl ?? null;
+          extra.teamIds = teams.map((t) => t.id).filter(Boolean);
           extra.otherTeams = teams.slice(1, 3).map((t) => t.displayName).filter(Boolean);
         }
       }

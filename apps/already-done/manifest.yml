@@ -88,7 +88,7 @@ modules:
       name: Find prior work
       function: findPriorWork
       actionVerb: GET
-      description: Searches Teamwork Graph, Jira and Confluence for work that matches a goal and returns the top 3 scored matches with author, team and a one-line reason.
+      description: Finds Jira/Confluence work matching a goal, scores it with Forge LLM, and uses Teamwork Graph for author, team (flagging other teams) and linked PRs. Returns the top 3 matches with a reason.
       inputs:
         goal:
           title: Goal

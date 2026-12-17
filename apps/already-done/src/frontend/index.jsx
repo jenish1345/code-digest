@@ -51,6 +51,8 @@ function MatchCard({ m, onAction, busy, refreshUi }) {
           <Text weight="bold">{m.score}% match</Text>
           {m.stale && <Lozenge appearance="moved">Stale{m.lastDate ? ` · ${m.lastDate}` : ''}</Lozenge>}
           {reused && <Lozenge appearance="success">Reused</Lozenge>}
+          {m.teamRelation === 'other' && <Lozenge appearance="new">Done by another team</Lozenge>}
+          {m.teamRelation === 'yours' && <Lozenge>Your team</Lozenge>}
         </Inline>
         <Text>
           Already done: <Link href={m.url} openNewTab>{m.title}</Link> by <Strong>{who}</Strong>

@@ -52,18 +52,29 @@ function textNodes(node, acc = []) {
  * Links can leak what the visible text hides (mailto:, tel:, URLs with ids). Drop any link mark
  * whose href contains personal data, and turn such smart-links (inlineCard) into masked text.
  */
+// decodeURIComponent throws on a stray '%' (e.g. "?q=50%off"); never let that stop masking.
+function safeDecode(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 async function scrubLinks(node, preset, tokenFor, used) {
   if (!node || typeof node !== 'object') return;
   for (const [i, c] of (node.content ?? []).entries()) {
-    if (c.type === 'inlineCard' && c.attrs?.url && detect(decodeURIComponent(c.attrs.url), preset).length) {
-      const r = await applyTokens(c.attrs.url, detect(c.attrs.url, preset), tokenFor);
+    const cardUrl = c.type === 'inlineCard' && c.attrs?.url ? safeDecode(c.attrs.url) : null;
+    if (cardUrl && detect(cardUrl, preset).length) {
+      // Tokenize the decoded URL, so %-encoded values (jane%40x.com) are caught too.
+      const r = await applyTokens(cardUrl, detect(cardUrl, preset), tokenFor);
       used.push(...r.used);
       node.content[i] = { type: 'text', text: r.text };
       continue;
     }
     if (c.marks) {
       const before = c.marks.length;
-      c.marks = c.marks.filter((m) => !(m.type === 'link' && detect(decodeURIComponent(m.attrs?.href ?? ''), preset).length));
+      c.marks = c.marks.filter((m) => !(m.type === 'link' && detect(safeDecode(m.attrs?.href ?? ''), preset).length));
       if (c.marks.length !== before) c.linkScrubbed = true;
     }
     await scrubLinks(c, preset, tokenFor, used);

@@ -12,11 +12,26 @@ export function normalize(type, value) {
   return v.replace(/\s+/g, ' ').toLowerCase();
 }
 
-export function createVault({ kvs, hmac }) {
+// `alloc` (optional) hands out token numbers atomically, e.g. from a SQL table with unique keys, so two
+// scans of the same ticket running at once can never give two different values the same token.
+//   alloc.allocate(scope, type, rev, floor) → { token: '[TYPE_n]', created } with n > floor
+//   alloc.list(scope)                → [{ token, type }]
+export function createVault({ kvs, hmac, alloc = null }) {
   async function tokenFor(scope, type, value) {
-    const revKey = `rev:${scope}:${hmac(`${type}|${normalize(type, value)}`).slice(0, 40)}`;
+    const rev = hmac(`${type}|${normalize(type, value)}`).slice(0, 40);
+    const revKey = `rev:${scope}:${rev}`;
     const existing = await kvs.get(revKey);
     if (existing) return existing;
+    if (alloc) {
+      // Tickets masked before atomic numbering kept their counters in KVS: continue after them.
+      const legacy = ((await kvs.get(`ctr:${scope}`)) ?? {})[type] ?? 0;
+      const { token } = await alloc.allocate(scope, type, rev, legacy);
+      const name = token.replace(/^\[|\]$/g, '');
+      // Same rev ⇒ same value, so writing it again from a concurrent scan is harmless.
+      await kvs.setSecret(`vault:${scope}:${name}`, String(value));
+      await kvs.set(revKey, token);
+      return token;
+    }
     const ctrKey = `ctr:${scope}`;
     const counters = (await kvs.get(ctrKey)) ?? {};
     const n = (counters[type] ?? 0) + 1;
@@ -34,6 +49,12 @@ export function createVault({ kvs, hmac }) {
 
   /** token list for a ticket (names and types only). */
   async function index(scope) {
+    if (alloc) {
+      const legacy = (await kvs.get(`idx:${scope}`)) ?? [];
+      const fresh = await alloc.list(scope);
+      const seen = new Set(legacy.map((t) => t.token));
+      return [...legacy, ...fresh.filter((t) => !seen.has(t.token))];
+    }
     return (await kvs.get(`idx:${scope}`)) ?? [];
   }
 

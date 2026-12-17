@@ -27,8 +27,32 @@ function adfToText(node) {
   if (!node) return '';
   if (typeof node === 'string') return node;
   if (node.type === 'text') return node.text ?? '';
+  if (node.type === 'hardBreak') return '\n';
   const inner = (node.content ?? []).map(adfToText).join('');
-  return ['paragraph', 'heading', 'listItem', 'codeBlock', 'bulletList', 'orderedList'].includes(node.type) ? `${inner}\n` : inner;
+  // Only block-level text ends a line. Adding newlines after list containers too left blank lines
+  // between bullets, and the acceptance-criteria parser stopped at the first one.
+  return ['paragraph', 'heading', 'codeBlock'].includes(node.type) ? `${inner}\n` : inner;
+}
+
+
+// Agents and panels must respect the person's own Jira permissions (the app can read everything).
+async function assertUserCanView(key) {
+  let res;
+  try {
+    res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=summary`);
+  } catch {
+    throw new Error('Could not confirm who is calling, so the issue was not read.');
+  }
+  if (!res.ok) throw new Error(`You don't have access to ${key} (or it doesn't exist).`);
+}
+
+async function isJiraAdmin() {
+  try {
+    const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
+    return res.ok && (await res.json())?.permissions?.ADMINISTER?.havePermission === true;
+  } catch {
+    return false;
+  }
 }
 
 async function loadIssue(key) {
@@ -198,6 +222,7 @@ async function draftChangeCore({ issueKey, plan, patch, prDescription, actor }) 
 
 async function gradeChangeCore({ attemptId, actor }) {
   const a = await getAttempt(attemptId);
+  await assertUserCanView(a.issue_key);
   const issue = await loadIssue(a.issue_key);
   const criteria = acceptanceCriteria(issue.text);
   const attempt = { plan: a.plan_md, patch: a.patch, prDescription: a.pr_description };
@@ -222,6 +247,7 @@ async function gradeChangeCore({ attemptId, actor }) {
 
 async function requestReviewCore({ attemptId, reason, actor }) {
   const a = await getAttempt(attemptId);
+  await assertUserCanView(a.issue_key);
   if (a.status === 'suggested') return { attemptId: a.id, message: 'L0 attempts are plans only; there is nothing to review. A human writes the change.' };
   const plan = reviewPlan(a.level, a.grade);
   const status = plan.fastTrack ? 'fast_tracked' : 'pending_review';
@@ -246,11 +272,24 @@ async function requestReviewCore({ attemptId, reason, actor }) {
 
 async function decide({ attemptId, decision, actor }) {
   const a = await getAttempt(attemptId);
+  await assertUserCanView(a.issue_key);
   const map = { approve: ['approved', 'merged'], decline: ['declined', 'declined'], revert: ['reverted', 'reverted'] };
   const [status, outcome] = map[decision] ?? [];
   if (!status) throw new Error('Unknown decision.');
   if (decision === 'revert' && !['approved', 'fast_tracked'].includes(a.status)) throw new Error('Only approved or fast-tracked changes can be reverted.');
   if (decision !== 'revert' && !['pending_review', 'graded', 'drafted', 'fast_tracked'].includes(a.status)) throw new Error(`Attempt is ${a.status}.`);
+  // L1 needs two different reviewers: record approvals until enough distinct people have approved.
+  if (decision === 'approve' && a.status !== 'fast_tracked') {
+    const raw = a.approvals;
+    const approvals = new Set(Array.isArray(raw) ? raw : JSON.parse(raw || '[]'));
+    approvals.add(actor);
+    const needed = Math.max(1, Number(a.reviewers_required ?? 1));
+    await db.exec('UPDATE attempts SET approvals = ? WHERE id = ?', JSON.stringify([...approvals]), a.id);
+    if (approvals.size < needed) {
+      await db.audit.record({ actor, action: 'approval_recorded', target: a.issue_key, detail: { attemptId: a.id, approvals: approvals.size, needed } });
+      return { message: `Approval recorded (${approvals.size} of ${needed}). This change needs ${needed} different reviewers before it counts as merged.` };
+    }
+  }
   const before = (await recompute())[a.task_type];
   await db.exec('UPDATE attempts SET status = ?, decided_by = ?, decided_at = CURRENT_TIMESTAMP(3) WHERE id = ?', status, actor, a.id);
   await db.exec("INSERT INTO outcomes (attempt_id, agent_key, task_type, outcome, source) VALUES (?, ?, ?, ?, 'human')", a.id, AGENT, a.task_type, outcome);
@@ -293,6 +332,7 @@ r.define('decide', async ({ payload, context }) => {
 });
 
 r.define('loadDemo', async ({ context }) => {
+  if (!(await isJiraAdmin())) return { ok: false, message: 'Only Jira administrators can load demo history.' };
   const [{ n }] = await db.rows('SELECT COUNT(*) AS n FROM outcomes WHERE agent_key = ?', AGENT);
   if (Number(n) > 0) return { ok: true, message: 'History already loaded.' };
   for (const [type, h] of Object.entries(DEMO_HISTORY)) {
@@ -318,10 +358,13 @@ r.define('getAudit', async () => {
 export const resolver = r.getDefinitions();
 
 // ---------- Rovo actions (reusable by any agent on the site) ----------
-const actor = (payload, context) => context?.principal?.accountId ?? payload?.context?.accountId ?? 'agent';
+// Only trust the identity Forge supplies, never a value from the caller's payload.
+const actor = (payload, context) => context?.principal?.accountId ?? context?.accountId ?? 'agent';
 const keyOf = (payload) => payload?.issueKey ?? payload?.context?.jira?.issueKey;
 const safe = (fn) => async (payload, context) => {
   try {
+    const key = keyOf(payload);
+    if (key) await assertUserCanView(key);
     return await fn(payload, context);
   } catch (e) {
     console.error('[earned-autonomy]', e);

@@ -69,10 +69,11 @@ export function classifyTaskType({ labels = [], issueType = '', summary = '' }) 
   if (label) return label.slice(3);
   if (/bug/i.test(issueType)) return 'bug_fix';
   const s = summary.toLowerCase();
-  if (/\b(migrat|schema|column|backfill)/.test(s)) return 'migration';
-  if (/\b(doc|readme|guide|explain)/.test(s)) return 'docs';
-  if (/\b(button|ui|css|layout|aria|screen|style)/.test(s)) return 'ui';
-  if (/\b(fix|bug|crash|error|null|off-by-one)/.test(s)) return 'bug_fix';
+  // Whole words, and bug words first, so "Document upload crashes" is a bug fix, not docs.
+  if (/\b(fix|bug|bugs|crash|crashes|error|errors|null|off-by-one|exception|broken)\b/.test(s)) return 'bug_fix';
+  if (/\b(migrate|migrates|migration|migrations|schema|backfill)\b/.test(s) || /\bcolumn\b.*\b(type|rename|add|drop)\b/.test(s)) return 'migration';
+  if (/\b(doc|docs|document|documentation|readme|guide|explain)\b/.test(s)) return 'docs';
+  if (/\b(button|ui|css|layout|aria|screen|style|styles)\b/.test(s)) return 'ui';
   return 'bug_fix';
 }
 

@@ -153,9 +153,15 @@ export async function refreshWorker(event) {
   }
 }
 
-async function refreshStatus({ draftId }) {
+// Drafts are private to the person who asked for them (they can quote work that person can see).
+function assertOwner(d, accountId) {
+  if (!accountId || (d.createdBy && d.createdBy !== accountId)) throw new Error('That draft belongs to someone else.');
+}
+
+async function refreshStatus({ draftId, accountId }) {
   const d = await repo.getRefresh(Number(draftId));
   if (!d) throw new Error('That draft no longer exists.');
+  assertOwner(d, accountId);
   const match = await repo.getMatch(d.matchId);
   return {
     draftId: d.id,
@@ -170,6 +176,7 @@ async function refreshStatus({ draftId }) {
 async function publishRefreshCore({ draftId, accountId }) {
   const draft = await repo.getRefresh(Number(draftId));
   if (!draft) throw new Error('That draft no longer exists. Draft it again.');
+  assertOwner(draft, accountId);
   const match = await repo.getMatch(draft.matchId);
   const base = await baseUrl();
   if (draft.status === 'pending') throw new Error('The draft is still being written. Try again in a few seconds.');
@@ -375,9 +382,9 @@ r.define('draftRefresh', async ({ payload, context }) => {
   }
 });
 
-r.define('refreshStatus', async ({ payload }) => {
+r.define('refreshStatus', async ({ payload, context }) => {
   try {
-    return { ok: true, ...(await refreshStatus({ draftId: payload?.draftId })) };
+    return { ok: true, ...(await refreshStatus({ draftId: payload?.draftId, accountId: context.accountId })) };
   } catch (e) {
     return { ok: false, message: e.message };
   }
@@ -556,7 +563,7 @@ export async function draftRefresh(payload, context) {
     const req = await requestRefreshDraft({ matchId: payload?.matchId, whatChanged: payload?.whatChanged, accountId: rovoAccount(payload, context) });
     for (let i = 0; i < 10; i++) {
       await sleep(2000);
-      const st = await refreshStatus({ draftId: req.draftId });
+      const st = await refreshStatus({ draftId: req.draftId, accountId: rovoAccount(payload, context) });
       if (st.status !== 'pending') return st;
     }
     return { ...req, message: 'Still writing the draft. Call get-refresh-draft with this draftId in a few seconds.' };
@@ -565,9 +572,9 @@ export async function draftRefresh(payload, context) {
   }
 }
 
-export async function getRefreshDraft(payload) {
+export async function getRefreshDraft(payload, context) {
   try {
-    return await refreshStatus({ draftId: payload?.draftId });
+    return await refreshStatus({ draftId: payload?.draftId, accountId: rovoAccount(payload, context) });
   } catch (e) {
     return { error: e.message };
   }

@@ -57,4 +57,5 @@ migrations.push(
   { name: 'v004_outcomes_lastinc', ddl: 'ALTER TABLE trust_scores ADD COLUMN last_incident_at DATETIME NULL' },
   { name: 'v005_attempts_review', ddl: 'ALTER TABLE attempts ADD COLUMN review_note VARCHAR(300) NULL' },
   { name: 'v006_attempts_status', ddl: "ALTER TABLE attempts MODIFY COLUMN status ENUM('suggested','drafted','graded','pending_review','fast_tracked','approved','declined','reverted') NOT NULL" },
+  { name: 'v007_attempts_approvals', ddl: 'ALTER TABLE attempts ADD COLUMN approvals JSON NULL' },
 );

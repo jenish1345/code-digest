@@ -291,7 +291,8 @@ test('getView: computes once as the user, enriches once, caches, and honours Not
   const graphAfterFirst = graphCalls;
   const v2 = await svc.getView({ source: src, jira, confluence, graph, cloudId: 'c', accountId: 'acc-me' });
   assert.equal(llmCalls, 1, 'cached run reused');
-  assert.equal(graphCalls, graphAfterFirst, 'enrichment not repeated');
+  // Only the viewer's own team lookup runs again (one call); match enrichment is cached.
+  assert.equal(graphCalls, graphAfterFirst + 1, 'enrichment not repeated');
   assert.equal(v2.matches.length, 2);
 
   repo.feedback.push({ matchId: v1.matches[0].matchId, action: 'not_same' });

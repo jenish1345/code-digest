@@ -45,14 +45,17 @@ instead of opening a PR, and it plans from the issue text and code in it (it can
 the patch and record the outcome with Approve / Decline / Mark reverted.
 
 ## Test steps for judges (about 5 minutes)
-1. Install with the link in `docs/INSTALL-LINKS.md` (Jira).
-2. Seed: fill `.env`, then `npm run seed:earned-autonomy`. This creates project **EA** with one issue per task type
+1. Needs a site with **Rovo** enabled (steps 4 and 6). Install with the link in `docs/INSTALL-LINKS.md` (Jira).
+2. Seed: `cp .env.example .env`, fill it in, then `npm run seed:earned-autonomy`.
+   Get the seed scripts first: `git clone https://github.com/jenish1345/code-digest && cd code-digest` (needs Node 20+; no `npm install`).
+   In `.env` set SITE to your site URL, your Atlassian email, and a classic API token ("Create API token", not "with scopes").
+   This creates project **EA** with one issue per task type
    (each with acceptance criteria), a past migration, and an incident linked to it.
 3. Open **EA-1** → **Agent autonomy** → **Load demo history**. Docs land on L3, bug fix on L2, UI on L1, and migration
    on L0 (a revert plus the linked incident).
 4. EA-1 (bug fix, L2): Rovo chat → **Earned Autonomy Coder** → "Plan and draft a fix for this issue". It checks trust,
    drafts a patch (posted as a comment), grades it against the 4 acceptance criteria, and requests 1 reviewer.
-5. In the panel click **Approve (merged)** → trust rises, and the audit records the decision.
+5. Reload the issue; in the panel click **Approve (merged)** → trust rises, and the audit records the decision.
 6. EA-3 (migration, L0): ask the agent the same. It refuses to draft a patch, explains why (revert + incident), and posts a plan only.
 7. Project page **Agent audit log** shows every action and the level changes.
 

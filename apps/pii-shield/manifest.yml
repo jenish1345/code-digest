@@ -49,11 +49,6 @@ modules:
           type: string
           required: false
           description: healthcare or finance (default from project settings).
-        issueKey:
-          title: Issue key
-          type: string
-          required: false
-          description: Store tokens in this ticket's vault so they can be restored later.
     - key: unmask-text
       name: Unmask text
       function: unmaskText
@@ -150,6 +145,7 @@ modules:
       handler: index.resolver
     - key: onRequestChanged
       handler: index.onRequestChanged
+      timeoutSeconds: 180
     - key: maskText
       handler: index.maskTextAction
     - key: unmaskText

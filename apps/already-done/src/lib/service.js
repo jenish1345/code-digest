@@ -4,7 +4,7 @@
 import { findCandidates } from './candidates.js';
 import { searchTerms } from './terms.js';
 import { pickTop, scoreCandidates } from './scoring.js';
-import { enrichMatches } from './enrich.js';
+import { enrichMatches, teamRelation, viewerTeamIds } from './enrich.js';
 import { adfToText, clip, htmlToText, isStale } from './text.js';
 
 export const DEFAULT_SETTINGS = { hoursPerReuse: 4, staleAfterDays: 180, minScore: 50, cacheHours: 24 };
@@ -86,7 +86,9 @@ export function createService({ repo, llm, settings = DEFAULT_SETTINGS, now = ()
       run = await repo.latestRun(source.type, source.id);
     }
     let matches = await repo.matchesForRun(run.id);
-    if (!run.requested_by) matches = await visibleTo(matches, { jira, confluence });
+    // A cached run made by someone else (or by a trigger, as the app) must be re-checked for this viewer.
+    const otherViewer = !run.requested_by || run.requested_by !== accountId;
+    if (otherViewer) matches = await visibleTo(matches, { jira, confluence });
 
     let notes = run.notes?.notes ?? [];
     let diagnostics = run.notes?.diagnostics ?? [];
@@ -105,6 +107,7 @@ export function createService({ repo, llm, settings = DEFAULT_SETTINGS, now = ()
       }
     }
 
+    const viewerTeams = await viewerTeamIds({ graph, accountId });
     const rejected = await repo.rejectedTargets(source.type, source.id);
     const actions = await repo.actionsForSource(source.type, source.id);
     const considered = (typeof run.candidates === 'string' ? JSON.parse(run.candidates) : run.candidates) ?? [];
@@ -112,7 +115,8 @@ export function createService({ repo, llm, settings = DEFAULT_SETTINGS, now = ()
       source: { type: source.type, title: source.title },
       runId: run.id,
       terms: run.notes?.terms ?? [],
-      candidates: considered.slice(0, 10).map((c) => ({ type: c.type, title: c.title, verdict: c.verdict, score: c.score })),
+      // Candidate titles are only shown to the person whose own search produced them.
+      candidates: (otherViewer ? [] : considered.slice(0, 10)).map((c) => ({ type: c.type, title: c.title, verdict: c.verdict, score: c.score })),
       generatedAt: run.created_at,
       searched: run.notes?.searched ?? 0,
       considered: run.notes?.considered ?? 0,
@@ -132,6 +136,7 @@ export function createService({ repo, llm, settings = DEFAULT_SETTINGS, now = ()
           isMe: Boolean(accountId && m.authorAccountId === accountId),
           teamName: m.teamName,
           teamUrl: m.teamUrl,
+          teamRelation: teamRelation(m.extra?.teamIds, viewerTeams),
           verdict: m.verdict,
           score: m.score,
           reason: m.reason,

@@ -51,9 +51,31 @@ function salt() {
   return saltPromise;
 }
 
+const tokenAlloc = {
+  async allocate(scope, type, rev, floor = 0) {
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const [hit] = await db.rows('SELECT type, n FROM token_alloc WHERE scope = ? AND rev = ?', String(scope), rev);
+      if (hit) return { token: `[${hit.type}_${hit.n}]`, created: false };
+      const [{ m } = { m: 0 }] = await db.rows('SELECT COALESCE(MAX(n), 0) AS m FROM token_alloc WHERE scope = ? AND type = ?', String(scope), type);
+      const n = Math.max(Number(m), Number(floor) || 0) + 1;
+      try {
+        await db.exec('INSERT INTO token_alloc (scope, type, n, rev) VALUES (?, ?, ?, ?)', String(scope), type, n, rev);
+        return { token: `[${type}_${n}]`, created: true };
+      } catch (e) {
+        if (!/duplicate/i.test(String(e?.message ?? e))) throw e; // lost a race: look again
+      }
+    }
+    throw new Error('Could not allocate a token, please retry.');
+  },
+  async list(scope) {
+    const rows = await db.rows('SELECT type, n FROM token_alloc WHERE scope = ? ORDER BY type, n', String(scope));
+    return rows.map((r) => ({ token: `[${r.type}_${r.n}]`, type: r.type }));
+  },
+};
+
 async function vault() {
   const key = await salt();
-  return createVault({ kvs, hmac: (s) => createHmac('sha256', key).update(s).digest('hex') });
+  return createVault({ kvs, hmac: (s) => createHmac('sha256', key).update(s).digest('hex'), alloc: tokenAlloc });
 }
 
 // ---------- Jira helpers (as the app: masking must work for every ticket) ----------
@@ -176,6 +198,19 @@ async function processIssue(idOrKey, { source, write, onlyServiceDesk = false })
 }
 
 // ---------- reveal (unmask) with permission check + audit ----------
+
+// The AI tools (Rovo actions and MCP tools) must respect the caller's own Jira permissions:
+// the app itself can read every ticket, so we first check the *user* can open this issue.
+async function assertUserCanView(issueKey) {
+  let res;
+  try {
+    res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
+  } catch {
+    throw new Error('PII Shield could not confirm who is calling, so the ticket was not read.');
+  }
+  if (!res.ok) throw new Error(`You don't have access to ${issueKey} (or it doesn't exist).`);
+}
+
 async function unmask({ issueKey, tokens, reason, accountId, channel }) {
   const why = String(reason ?? '').trim();
   if (why.length < 5) throw new Error('Give a reason (at least 5 characters). It is recorded in the audit log.');
@@ -271,8 +306,26 @@ r.define('reveal', async ({ payload, context }) => {
   }
 });
 
-r.define('getAdmin', async () => {
+
+// Admin functions share one resolver with the ticket panel, so the browser can call them from
+// anywhere. Enforce here, on the server: only Jira administrators, checked as the calling user.
+async function requireAdmin(context) {
+  let ok = false;
   try {
+    const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
+    ok = res.ok && (await res.json())?.permissions?.ADMINISTER?.havePermission === true;
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    await db.audit.record({ actor: context?.accountId ?? 'unknown', action: 'admin_denied', target: null, detail: { module: context?.moduleKey ?? null } });
+    throw new Error('Only Jira administrators can use PII Shield settings.');
+  }
+}
+
+r.define('getAdmin', async ({ context }) => {
+  try {
+    await requireAdmin(context);
     const cfg = await settings();
     const projects = (await jiraJson(route`/rest/api/3/project/search?typeKey=service_desk&maxResults=50`)).values ?? [];
     const stats = await db.rows(
@@ -297,6 +350,11 @@ r.define('getAdmin', async () => {
 });
 
 r.define('saveSettings', async ({ payload, context }) => {
+  try {
+    await requireAdmin(context);
+  } catch (e) {
+    return { ok: false, message: e.message };
+  }
   const cur = await settings();
   const next = {
     ...cur,
@@ -312,6 +370,7 @@ r.define('saveSettings', async ({ payload, context }) => {
 
 r.define('scanProject', async ({ payload, context }) => {
   try {
+    await requireAdmin(context);
     const key = String(payload?.projectKey ?? '').replace(/[^A-Z0-9_]/gi, '');
     const data = await jiraJson(route`/rest/api/3/search/jql`, {
       method: 'POST',
@@ -329,6 +388,7 @@ r.define('scanProject', async ({ payload, context }) => {
 
 r.define('exportAudit', async ({ payload, context }) => {
   try {
+    await requireAdmin(context);
     const spaceKey = String(payload?.spaceKey ?? '').trim();
     const sres = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?keys=${spaceKey}`);
     const space = sres.ok ? (await sres.json()).results?.[0] : null;
@@ -370,24 +430,19 @@ r.define('exportAudit', async ({ payload, context }) => {
 export const resolver = r.getDefinitions();
 
 // ---------- Rovo actions + MCP tools (same functions) ----------
-const accountOf = (payload, context) => context?.principal?.accountId ?? context?.accountId ?? payload?.context?.accountId ?? null;
+// Only trust the identity Forge supplies, never a value inside the caller's payload.
+const accountOf = (payload, context) => context?.principal?.accountId ?? context?.accountId ?? null;
 const channelOf = (payload) => (payload?.context?.agentId ? 'rovo' : 'mcp');
 
 export async function maskTextAction(payload) {
   try {
     const cfg = await settings();
     const preset = PRESETS[payload?.preset] ? payload.preset : cfg.defaultPreset;
-    let tokenFor = localTokens();
-    let restorable = false;
-    if (payload?.issueKey) {
-      const issue = await jiraJson(route`/rest/api/3/issue/${payload.issueKey}?fields=summary`);
-      const v = await vault();
-      tokenFor = (type, value) => v.tokenFor(issue.id, type, value);
-      restorable = true;
-    }
-    const res = await maskText({ text: String(payload?.text ?? ''), preset, tokenFor, llm: cfg.aiPass ? llm : null });
-    await db.audit.record({ actor: 'app', action: 'mask_text', target: payload?.issueKey ?? null, detail: { counts: res.counts, channel: channelOf(payload) } });
-    return { maskedText: res.text, found: res.counts, preset, restorable, notes: res.notes };
+    // Always use throw-away tokens here. Reusing a ticket's vault would let a caller test whether a
+    // guessed value is in that ticket (it would come back with the ticket's existing token).
+    const res = await maskText({ text: String(payload?.text ?? ''), preset, tokenFor: localTokens(), llm: cfg.aiPass ? llm : null });
+    await db.audit.record({ actor: 'app', action: 'mask_text', target: null, detail: { counts: res.counts, channel: channelOf(payload) } });
+    return { maskedText: res.text, found: res.counts, preset, restorable: false, notes: res.notes };
   } catch (e) {
     return { error: e.message };
   }
@@ -397,6 +452,7 @@ export async function scanTicketAction(payload) {
   try {
     const key = payload?.issueKey ?? payload?.context?.jira?.issueKey;
     if (!key) return { error: 'Give an issueKey, e.g. CLIN-1.' };
+    await assertUserCanView(key);
     const res = await processIssue(key, { source: channelOf(payload) === 'rovo' ? 'rovo' : 'mcp', write: false });
     return {
       issueKey: res.issueKey,
@@ -416,6 +472,8 @@ export async function unmaskTextAction(payload, context) {
   try {
     const text = String(payload?.text ?? '');
     const tokens = [...new Set(text.match(/\[[A-Z_]+_\d+\]/g) ?? [])];
+    if (!payload?.issueKey) return { error: 'Give the issueKey the tokens came from, e.g. CLIN-1.' };
+    await assertUserCanView(payload.issueKey);
     const res = await unmask({ issueKey: payload?.issueKey, tokens, reason: payload?.reason, accountId: accountOf(payload, context), channel: channelOf(payload) });
     if (!res.allowed) return { allowed: false, text, message: `Not revealed: only members of "${res.group}" can unmask. This request was logged.` };
     return { allowed: true, text: restore(text, res.values), message: 'Revealed for you only. This was logged with your reason.' };

@@ -16,7 +16,11 @@ const STOP = new Set(
 /** Very light stemmer: enough that onboarding/onboard/onboards and analyse/analysis meet. */
 export function stem(word) {
   let w = word;
-  for (const suffix of ['ations', 'ation', 'ings', 'ing', 'ers', 'er', 'ies', 'ied', 'es', 'ed', 's', 'is', 'e']) {
+  // Plurals first: policies→policy, processes→process, statuses→status (but keep "process", "status").
+  if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
+  else if (/(?:s|x|z|ch|sh)es$/.test(w) && w.length > 5) w = w.slice(0, -2);
+  else if (w.endsWith('s') && !/(?:ss|us|is)$/.test(w) && w.length > 4) w = w.slice(0, -1);
+  for (const suffix of ['ations', 'ation', 'ings', 'ing', 'ers', 'er', 'ied', 'ed', 'is', 'e']) {
     if (w.length - suffix.length >= 4 && w.endsWith(suffix)) {
       w = w.slice(0, -suffix.length);
       break;
